@@ -143,7 +143,7 @@ AndroidNotificationChannelSlot2=ID="news" | Importance=IMPORTANCE_HIGH | bShowBa
 
 ##### C++
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
+UCleverTapSubsystem* CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
 UCleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
 CleverTap.LocalizeAndroidNotificationChannel(TEXT("general"),
         NSLOCTEXT("CleverTapSample", "ChannelName_general", "General"),
@@ -168,7 +168,7 @@ Call `LocalizeAndroidNotificationChannelGroup()` early in startup and again afte
 
 ##### C++
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
+UCleverTapSubsystem* CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
 UCleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
 CleverTap.LocalizeAndroidNotificationChannelGroup( TEXT("general"), 
         NSLOCTEXT("CleverTapSample", "ChannelGroupName_general", "General"));
@@ -347,14 +347,38 @@ Please make sure the specified .mobileprovision file is installed before buildin
 After setting up your shared CleverTap instance the `OnPushNotificationClicked` delegate can be enabled by calling `EnableOnPushNotificationClicked()`. On iOS, if the engine patch has been applied for push notifications that launch the app then this can trigger attempting to broadcast the push notification that launched the app. Therefore a delegate listener should be added before calling `EnableOnPushNotificationClicked()`.
 
 #### C++
+The CleverTap delegates are dynamic multicast delegates (so Blueprint can bind them too). In C++ bind them with
+`AddDynamic` to a `UFUNCTION` on a `UObject`; `AddLambda` doesn't work on them. For example, in your class header:
+
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-UCleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
-CleverTap.OnPushNotificationClicked.AddLambda([](const FCleverTapProperties& NotificationPayload)
-	{
-		UE_LOG(LogTemp, Log, TEXT("Push notification was tapped"));
-	});
-CleverTap.EnableOnPushNotificationClicked();
+UCLASS()
+class UMyCleverTapListener : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void BindCleverTapCallbacks();
+
+private:
+	UFUNCTION()
+	void HandlePushNotificationClicked(const FCleverTapProperties& NotificationPayload);
+};
+```
+
+and in the .cpp:
+
+```c++
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnPushNotificationClicked.AddDynamic(this, &UMyCleverTapListener::HandlePushNotificationClicked);
+	CleverTap.EnableOnPushNotificationClicked();
+}
+
+void UMyCleverTapListener::HandlePushNotificationClicked(const FCleverTapProperties& NotificationPayload)
+{
+	UE_LOG(LogTemp, Log, TEXT("Push notification was tapped"));
+}
 ```
 
 #### Blueprint
@@ -374,13 +398,16 @@ When an in-app notification is displayed this callback will be invoked with and 
 parameter.
 
 ##### C++
+Bind it with `AddDynamic` to a `UFUNCTION`, like `OnPushNotificationClicked` above:
+
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-UCleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
-CleverTap.OnInAppNotificationShown.AddLambda([](const FCleverTapProperties& Payload)
-    {
-		UE_LOG(LogTemp, Log, TEXT("An in-app notification was shown: %s"), *ToDebugString(Payload));
-    });
+// Header: UFUNCTION() void HandleInAppShown(const FCleverTapProperties& Payload);
+CleverTap.OnInAppNotificationShown.AddDynamic(this, &UMyCleverTapListener::HandleInAppShown);
+
+void UMyCleverTapListener::HandleInAppShown(const FCleverTapProperties& Payload)
+{
+	UE_LOG(LogTemp, Log, TEXT("An in-app notification was shown: %s"), *ToDebugString(Payload));
+}
 ```
 
 ##### Blueprint
@@ -392,12 +419,13 @@ with that button.
 
 ##### C++
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-UCleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
-CleverTap.OnInAppNotificationButtonClicked.AddLambda([](const FCleverTapProperties& Payload)
-    {
-		UE_LOG(LogTemp, Log, TEXT("An in-app notification button clicked: %s"), *ToDebugString(Payload));
-    });
+// Header: UFUNCTION() void HandleInAppButtonClicked(const FCleverTapProperties& Payload);
+CleverTap.OnInAppNotificationButtonClicked.AddDynamic(this, &UMyCleverTapListener::HandleInAppButtonClicked);
+
+void UMyCleverTapListener::HandleInAppButtonClicked(const FCleverTapProperties& Payload)
+{
+	UE_LOG(LogTemp, Log, TEXT("An in-app notification button clicked: %s"), *ToDebugString(Payload));
+}
 ```
 
 ##### Blueprint
@@ -407,13 +435,14 @@ CleverTap.OnInAppNotificationButtonClicked.AddLambda([](const FCleverTapProperti
 When an in-app notification is dismissed by the user this callback will be invoked with the notification payload and any
 extra key/value pairs specified for the in-app notification in the CleverTap dashboard.
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-UCleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
-CleverTap.OnInAppNotificationDismissed.AddLambda([](const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras)
-    {
-		UE_LOG(LogTemp, Log, TEXT("An in-app notification was dismissed. Extras: %s, ActionExtras: %s"),
-            *ToDebugString(Extras), *ToDebugString(ActionExtras));
-    });
+// Header: UFUNCTION() void HandleInAppDismissed(const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras);
+CleverTap.OnInAppNotificationDismissed.AddDynamic(this, &UMyCleverTapListener::HandleInAppDismissed);
+
+void UMyCleverTapListener::HandleInAppDismissed(const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras)
+{
+	UE_LOG(LogTemp, Log, TEXT("An in-app notification was dismissed. Extras: %s, ActionExtras: %s"),
+		*ToDebugString(Extras), *ToDebugString(ActionExtras));
+}
 ```
 
 ##### Blueprint
@@ -599,13 +628,15 @@ The `OnUserLogin()` method can be used when a user is identifier and logs into t
 initial "Anonymous" user profile with additional properties such as name, age, and email. See [Updating the User Profile](https://developer.clevertap.com/docs/concepts-user-profiles#updating-the-user-profile) for a list of predefined properties.
 
 #### C++
+Wrap `TEXT("...")` string values in `FString(...)`. `FCleverTapPropertyValue` has no `TCHAR*` constructor, so a bare `TEXT("...")` value silently becomes the bool `true`. Plain `"..."` literals and `FString` variables are fine.
+
 ```cpp
 FCleverTapProperties Profile;
-Profile.Map.Add(TEXT("Name"), TEXT("Jack Montana"));    // String
+Profile.Map.Add(TEXT("Name"), FString(TEXT("Jack Montana")));    // String
 Profile.Map.Add(TEXT("Identity"), 61026032);            // String or Number
-Profile.Map.Add(TEXT("Email"), TEXT("jack@gmail.com")); // Email string
-Profile.Map.Add(TEXT("Phone"), TEXT("+14155551234"));   // with country code, starting with +
-Profile.Map.Add(TEXT("Gender"), TEXT("M"));             // Can be either M or F
+Profile.Map.Add(TEXT("Email"), FString(TEXT("jack@gmail.com"))); // Email string
+Profile.Map.Add(TEXT("Phone"), FString(TEXT("+14155551234")));   // with country code, starting with +
+Profile.Map.Add(TEXT("Gender"), FString(TEXT("M")));             // Can be either M or F
 Profile.Map.Add(TEXT("DOB"), FCleverTapDate(1953, 3, 13));
 
 Profile.Map.Add(TEXT("MSG-email"), false);   // Disable email notifications
@@ -636,7 +667,7 @@ bUseCustomCleverTapId=True
 
 ```cpp
 FCleverTapProperties Profile;
-Profile.Map.Add(TEXT("Identity"), TEXT("player_123"));
+Profile.Map.Add(TEXT("Identity"), FString(TEXT("player_123")));
 
 UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 CleverTap.OnUserLoginWithCleverTapId(Profile, TEXT("player_123")); // or CleverTap.OnUserLogin(Profile, TEXT("player_123"))
@@ -661,8 +692,8 @@ FCleverTapProperties Profile;
 Profile.Map.Add(TEXT("MSG-push"), false);
 
 // Add new properties
-Profile.Map.Add(TEXT("Tz"), TEXT("Asia/Kolkata"));
-Profile.Map.Add(TEXT("Plan Type"), TEXT("Silver"));
+Profile.Map.Add(TEXT("Tz"), FString(TEXT("Asia/Kolkata")));
+Profile.Map.Add(TEXT("Plan Type"), FString(TEXT("Silver")));
 Profile.Map.Add(TEXT("Score"), 100);
 
 UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
