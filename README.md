@@ -398,11 +398,17 @@ When an in-app notification is displayed this callback will be invoked with and 
 parameter.
 
 ##### C++
-Bind it with `AddDynamic` to a `UFUNCTION`, like `OnPushNotificationClicked` above:
+Bind it with `AddDynamic` to a `UFUNCTION`, like `OnPushNotificationClicked` above. Add the `AddDynamic` line to your
+existing `BindCleverTapCallbacks()`; the same applies to the button and dismissal callbacks below.
 
 ```c++
-// Header: UFUNCTION() void HandleInAppShown(const FCleverTapProperties& Payload);
-CleverTap.OnInAppNotificationShown.AddDynamic(this, &UMyCleverTapListener::HandleInAppShown);
+// Header (in UMyCleverTapListener): UFUNCTION() void HandleInAppShown(const FCleverTapProperties& Payload);
+
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnInAppNotificationShown.AddDynamic(this, &UMyCleverTapListener::HandleInAppShown);
+}
 
 void UMyCleverTapListener::HandleInAppShown(const FCleverTapProperties& Payload)
 {
@@ -419,8 +425,13 @@ with that button.
 
 ##### C++
 ```c++
-// Header: UFUNCTION() void HandleInAppButtonClicked(const FCleverTapProperties& Payload);
-CleverTap.OnInAppNotificationButtonClicked.AddDynamic(this, &UMyCleverTapListener::HandleInAppButtonClicked);
+// Header (in UMyCleverTapListener): UFUNCTION() void HandleInAppButtonClicked(const FCleverTapProperties& Payload);
+
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnInAppNotificationButtonClicked.AddDynamic(this, &UMyCleverTapListener::HandleInAppButtonClicked);
+}
 
 void UMyCleverTapListener::HandleInAppButtonClicked(const FCleverTapProperties& Payload)
 {
@@ -435,8 +446,13 @@ void UMyCleverTapListener::HandleInAppButtonClicked(const FCleverTapProperties& 
 When an in-app notification is dismissed by the user this callback will be invoked with the notification payload and any
 extra key/value pairs specified for the in-app notification in the CleverTap dashboard.
 ```c++
-// Header: UFUNCTION() void HandleInAppDismissed(const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras);
-CleverTap.OnInAppNotificationDismissed.AddDynamic(this, &UMyCleverTapListener::HandleInAppDismissed);
+// Header (in UMyCleverTapListener): UFUNCTION() void HandleInAppDismissed(const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras);
+
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnInAppNotificationDismissed.AddDynamic(this, &UMyCleverTapListener::HandleInAppDismissed);
+}
 
 void UMyCleverTapListener::HandleInAppDismissed(const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras)
 {
