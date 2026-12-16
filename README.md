@@ -532,12 +532,12 @@ New messages arrive on their own. To fetch them right away (for example when the
 
 ### Show the native inbox screen
 ```c++
-FCleverTapInboxStyleConfig Style;          // leave a field empty to keep the default
-Style.Title = TEXT("Inbox");
-Style.NavBarColor = TEXT("#FFFFFF");
-Style.NavBarTitleColor = TEXT("#333333");
-Style.BackgroundColor = TEXT("#F2F2F2");
-Style.Tabs = { TEXT("Offers"), TEXT("Promotions") }; // message tags shown as tabs (at most 2)
+FCleverTapInboxStyleConfig Style;                       // anything not set keeps CleverTap's default
+Style.NavBarTitle = TEXT("Inbox");
+Style.SetNavBarColor(FColor(0x12, 0x12, 0x12));         // each Set...Color() also switches that color on
+Style.SetNavBarTitleColor(FColor::White);
+Style.SetBackgroundColor(FColor(0x3A, 0x3A, 0x3A));
+Style.Tabs = { TEXT("Offers"), TEXT("Promotions") };    // message tags shown as tabs (at most 2)
 Style.FirstTabTitle = TEXT("All");
 Style.NoMessageText = TEXT("No messages yet");
 
@@ -547,19 +547,22 @@ CleverTap.ShowAppInbox(Style);   // pass FCleverTapInboxStyleConfig() for the de
 
 Close it from code with `DismissAppInbox()`.
 
+`FCleverTapInboxStyleConfig` has the same fields as Unity's `CleverTapInboxStyleConfig`. Each color has an on/off switch
+(`bOverride...`, the tick box next to the color in Blueprint and the Details panel); the color is only used when it's on.
+In C++ the `Set...Color()` helpers set the color and switch it on. An `FColor` is read as sRGB, like Unity's `Color32`.
+Colors are sent without alpha.
+
 | Style field | What it sets | Platforms |
 |---|---|---|
-| `Title` | Navigation bar title | Android, iOS |
+| `NavBarTitle` | Navigation bar title | Android, iOS |
 | `NavBarColor` / `NavBarTitleColor` | Navigation bar background / title color | Android, iOS |
 | `BackgroundColor` | Inbox background | Android, iOS |
 | `Tabs` / `FirstTabTitle` | Tag tabs (max 2) and the title of the first "all messages" tab | Android, iOS |
-| `SelectedTabColor` / `UnselectedTabColor` | Tab text colors | Android, iOS |
+| `SelectedTabTextColor` / `UnselectedTabTextColor` | Tab text colors | Android, iOS |
 | `SelectedTabIndicatorColor` | Android: line under the selected tab. iOS: background of the selected tab | Android, iOS |
 | `NoMessageText` / `NoMessageTextColor` | Text shown when the inbox is empty | Android, iOS |
 | `BackButtonColor` | Back button color | Android only |
 | `TabBackgroundColor` | Tab bar background | Android only |
-
-Colors are hex strings like `"#FF0000"` (`"#AARRGGBB"` also works).
 
 When the player taps a message or a button in the native inbox, these delegates fire:
 - `OnInboxItemClicked(Message, ContentPageIndex, ButtonIndex)`: `ContentPageIndex` is the carousel page,

@@ -544,17 +544,8 @@ bool bShowNativeInboxWhenReady = false;
 void OpenNativeInbox()
 {
 	UCleverTapInstance& CleverTapInst = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
-	// Same style as Unity's CTExample "Show Inbox" button
-	FCleverTapInboxStyleConfig Style;
-	Style.Title = TEXT("My App Inbox");
-	Style.NavBarTitleColor = TEXT("#FF0000");
-	Style.NavBarColor = TEXT("#FFFFFF");
-	Style.BackgroundColor = TEXT("#AED6F1");
-	Style.BackButtonColor = TEXT("#00FF00");
-	Style.UnselectedTabColor = TEXT("#0000FF");
-	Style.SelectedTabColor = TEXT("#FF0000");
-	Style.NoMessageText = TEXT("No message(s)");
-	Style.NoMessageTextColor = TEXT("#FF0000");
+	// Same style as Unity's CTExample "Show Inbox" (shared with the in-game inbox)
+	const FCleverTapInboxStyleConfig Style = UInGameInboxWidget::SampleInboxStyle();
 	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] ShowAppInbox, %d message(s), %d unread"),
 		CleverTapInst.GetInboxMessageCount(), CleverTapInst.GetInboxMessageUnreadCount());
 	CleverTapInst.ShowAppInbox(Style);

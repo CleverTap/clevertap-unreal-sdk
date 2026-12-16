@@ -86,6 +86,12 @@ public:
 	/** Adds the inbox to the viewport above the sample menu (only one at a time). */
 	static UInGameInboxWidget* Show(UWorld* World);
 
+	/**
+	 * The sample's inbox look (same values as Unity's CTExample AppInbox.InboxStyle). Used by the native inbox
+	 * ("Show App Inbox") and by this widget, which colours itself from it so the look can be checked in the Editor.
+	 */
+	static FCleverTapInboxStyleConfig SampleInboxStyle();
+
 	void HandleAction(EInGameInboxAction Action, const FString& MessageId, int32 LinkIndex);
 	void CacheImage(const FString& Url, UTexture2DDynamic* Texture);
 
@@ -108,6 +114,8 @@ private:
 	void AddImage(UVerticalBox* Parent, const FString& Url, float Height);
 	const FCleverTapInboxMessage* FindMessage(const FString& MessageId) const;
 	int32 CurrentPage(const FCleverTapInboxMessage& Message) const;
+	void ApplyStyle();
+	void HighlightTab(UButton* Selected, UTextBlock* SelectedText, UButton* Other, UTextBlock* OtherText);
 
 	UPROPERTY()
 	TObjectPtr<UTextBlock> TotalText;
@@ -120,6 +128,23 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UScrollBox> MessageList;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> Panel;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> ListBackground;
+
+	UPROPERTY()
+	TObjectPtr<UBorder> Footer;
+
+	UPROPERTY()
+	TObjectPtr<UButton> AllButton;
+
+	UPROPERTY()
+	TObjectPtr<UButton> UnreadButton;
+
+	FCleverTapInboxStyleConfig Style;
 
 	/** Message detail popup (Unity's MessageView): title, message and tags. */
 	UPROPERTY()

@@ -216,8 +216,10 @@ TSharedRef<SWidget> UInGameInboxWidget::RebuildWidget()
 		UOverlay* Root = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("InboxRoot"));
 		WidgetTree->RootWidget = Root;
 
+		Style = SampleInboxStyle();
+
 		// Main panel
-		UBorder* Panel = WidgetTree->ConstructWidget<UBorder>();
+		Panel = WidgetTree->ConstructWidget<UBorder>();
 		Panel->SetBrushColor(PanelColor);
 		Panel->SetPadding(FMargin(24.f, 48.f, 24.f, 24.f));
 		UOverlaySlot* PanelSlot = Root->AddChildToOverlay(Panel);
@@ -242,19 +244,28 @@ TSharedRef<SWidget> UInGameInboxWidget::RebuildWidget()
 		// Status (Unity: "No Messages") and the message list
 		StatusText = MakeText(FString{}, 18, MutedTextColor);
 		PadSlot(Column->AddChildToVerticalBox(StatusText), 0.f, 12.f, 0.f, 0.f);
-		MessageList = WidgetTree->ConstructWidget<UScrollBox>();
-		UVerticalBoxSlot* ListSlot = Column->AddChildToVerticalBox(MessageList);
+		ListBackground = WidgetTree->ConstructWidget<UBorder>();
+		ListBackground->SetBrushColor(FLinearColor::Transparent);
+		ListBackground->SetPadding(FMargin(8.f));
+		UVerticalBoxSlot* ListSlot = Column->AddChildToVerticalBox(ListBackground);
 		ListSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		PadSlot(ListSlot, 0.f, 12.f, 0.f, 12.f);
+		MessageList = WidgetTree->ConstructWidget<UScrollBox>();
+		ListBackground->SetContent(MessageList);
 
-		// Footer (Unity: "Messages" / "Unread")
-		UHorizontalBox* Footer = WidgetTree->ConstructWidget<UHorizontalBox>();
+		// Footer (Unity: "Messages" / "Unread"), styled as the tab bar
+		Footer = WidgetTree->ConstructWidget<UBorder>();
+		Footer->SetBrushColor(FLinearColor::Transparent);
+		Footer->SetPadding(FMargin(4.f));
 		Column->AddChildToVerticalBox(Footer);
-		UHorizontalBoxSlot* AllSlot = Footer->AddChildToHorizontalBox(MakeButton(TEXT("Messages"), EInGameInboxAction::ShowAll));
+		UHorizontalBox* FooterRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Footer->SetContent(FooterRow);
+		AllButton = MakeButton(TEXT("Messages"), EInGameInboxAction::ShowAll);
+		UHorizontalBoxSlot* AllSlot = FooterRow->AddChildToHorizontalBox(AllButton);
 		AllSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		PadSlot(AllSlot, 0, 0, 8, 0);
-		Footer->AddChildToHorizontalBox(MakeButton(TEXT("Unread"), EInGameInboxAction::ShowUnread))
-			->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		UnreadButton = MakeButton(TEXT("Unread"), EInGameInboxAction::ShowUnread);
+		FooterRow->AddChildToHorizontalBox(UnreadButton)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 		// Detail popup (Unity's MessageView), hidden until "Read"
 		DetailPanel = WidgetTree->ConstructWidget<UBorder>();
@@ -283,6 +294,8 @@ TSharedRef<SWidget> UInGameInboxWidget::RebuildWidget()
 			DetailColumn->AddChildToVerticalBox(MakeButton(TEXT("Close"), EInGameInboxAction::CloseDetail));
 		CloseSlot->SetHorizontalAlignment(HAlign_Right);
 		PadSlot(CloseSlot, 0.f, 12.f, 0.f, 0.f);
+
+		ApplyStyle();
 	}
 	return Super::RebuildWidget();
 }
@@ -362,7 +375,7 @@ void UInGameInboxWidget::Refresh()
 	}
 	if (StatusText)
 	{
-		StatusText->SetText(FText::FromString(TEXT("No Messages")));
+		StatusText->SetText(FText::FromString(Style.NoMessageText.IsEmpty() ? TEXT("No Messages") : Style.NoMessageText));
 		StatusText->SetVisibility(Messages.Num() == 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (MessageList)
@@ -518,6 +531,7 @@ void UInGameInboxWidget::HandleAction(EInGameInboxAction Action, const FString& 
 		case EInGameInboxAction::ShowAll:
 		case EInGameInboxAction::ShowUnread:
 			bShowUnreadOnly = Action == EInGameInboxAction::ShowUnread;
+			ApplyStyle(); // re-highlight the footer "tab"
 			Refresh();
 			return;
 
@@ -675,5 +689,88 @@ void UInGameInboxWidget::CacheImage(const FString& Url, UTexture2DDynamic* Textu
 	if (Texture)
 	{
 		ImageCache.Add(Url, Texture);
+	}
+}
+
+FCleverTapInboxStyleConfig UInGameInboxWidget::SampleInboxStyle()
+{
+	// Same values as Unity's CTExample AppInbox.InboxStyle
+	FCleverTapInboxStyleConfig Result;
+	Result.NavBarTitle = TEXT("My App Inbox");
+	Result.SetNavBarTitleColor(FColor(0xE5, 0x39, 0x35)); // red
+	Result.SetNavBarColor(FColor(0x12, 0x12, 0x12)); // black
+	Result.SetBackgroundColor(FColor(0x3A, 0x3A, 0x3A)); // dark grey
+	Result.SetBackButtonColor(FColor(0xE5, 0x39, 0x35)); // red
+	Result.Tabs = { TEXT("Offers"), TEXT("Promotions") };
+	Result.FirstTabTitle = TEXT("All");
+	Result.SetTabBackgroundColor(FColor(0x12, 0x12, 0x12)); // black
+	Result.SetSelectedTabTextColor(FColor::White);
+	Result.SetUnselectedTabTextColor(FColor(0x9E, 0x9E, 0x9E)); // grey
+	Result.SetSelectedTabIndicatorColor(FColor(0x1E, 0x88, 0xE5)); // blue
+	Result.NoMessageText = TEXT("No messages yet");
+	Result.SetNoMessageTextColor(FColor(0xBD, 0xBD, 0xBD)); // light grey
+	return Result;
+}
+
+// Unity Inbox.ApplyStyle: colour this UMG inbox from the same style the native inbox gets. The footer buttons act as
+// the tabs. Unset colours keep the widget's own defaults.
+void UInGameInboxWidget::ApplyStyle()
+{
+	if (Panel && Style.bOverrideNavBarColor)
+	{
+		Panel->SetBrushColor(Style.NavBarColor);
+	}
+	if (ListBackground && Style.bOverrideBackgroundColor)
+	{
+		ListBackground->SetBrushColor(Style.BackgroundColor);
+	}
+	if (Footer && Style.bOverrideTabBackgroundColor)
+	{
+		Footer->SetBrushColor(Style.TabBackgroundColor);
+	}
+	if (Style.bOverrideNavBarTitleColor)
+	{
+		if (TotalText)
+		{
+			TotalText->SetColorAndOpacity(FSlateColor(Style.NavBarTitleColor));
+		}
+		if (UnreadText)
+		{
+			UnreadText->SetColorAndOpacity(FSlateColor(Style.NavBarTitleColor));
+		}
+	}
+	if (StatusText && Style.bOverrideNoMessageTextColor)
+	{
+		StatusText->SetColorAndOpacity(FSlateColor(Style.NoMessageTextColor));
+	}
+	UTextBlock* AllText = AllButton ? Cast<UTextBlock>(AllButton->GetChildAt(0)) : nullptr;
+	UTextBlock* UnreadLabel = UnreadButton ? Cast<UTextBlock>(UnreadButton->GetChildAt(0)) : nullptr;
+	if (bShowUnreadOnly)
+	{
+		HighlightTab(UnreadButton, UnreadLabel, AllButton, AllText);
+	}
+	else
+	{
+		HighlightTab(AllButton, AllText, UnreadButton, UnreadLabel);
+	}
+}
+
+void UInGameInboxWidget::HighlightTab(UButton* Selected, UTextBlock* SelectedText, UButton* Other, UTextBlock* OtherText)
+{
+	if (Selected && Style.bOverrideSelectedTabIndicatorColor)
+	{
+		Selected->SetBackgroundColor(Style.SelectedTabIndicatorColor);
+	}
+	if (SelectedText && Style.bOverrideSelectedTabTextColor)
+	{
+		SelectedText->SetColorAndOpacity(FSlateColor(Style.SelectedTabTextColor));
+	}
+	if (Other && Style.bOverrideTabBackgroundColor)
+	{
+		Other->SetBackgroundColor(Style.TabBackgroundColor);
+	}
+	if (OtherText && Style.bOverrideUnselectedTabTextColor)
+	{
+		OtherText->SetColorAndOpacity(FSlateColor(Style.UnselectedTabTextColor));
 	}
 }

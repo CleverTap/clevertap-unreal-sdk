@@ -5,10 +5,17 @@
 #include "CleverTapInbox.generated.h"
 
 /**
- * Look of the native App Inbox screen opened by UCleverTapInstance::ShowAppInbox().
+ * Look of the native App Inbox screen opened by UCleverTapInstance::ShowAppInbox() (same fields as Unity's
+ * CleverTapInboxStyleConfig).
  *
- * Leave a field empty to keep the SDK default. Colors are hex strings such as "#FF0000".
- * Fields marked "Android only" have no iOS equivalent and are ignored there.
+ * Set only what you want to change; anything left unset keeps CleverTap's default. Texts: leave empty. Colors: each
+ * has a bOverride... switch (the tick box next to the color in the editor); the color is used only when it's on.
+ * Colors are sent without alpha. Fields marked "Android only" have no iOS equivalent and are ignored there.
+ *
+ * C++:
+ *   FCleverTapInboxStyleConfig Style;
+ *   Style.NavBarTitle = TEXT("Inbox");
+ *   Style.SetNavBarColor(FColor(0x12, 0x12, 0x12));
  */
 USTRUCT(BlueprintType)
 struct CLEVERTAP_API FCleverTapInboxStyleConfig
@@ -17,58 +24,111 @@ struct CLEVERTAP_API FCleverTapInboxStyleConfig
 
 	/** Title shown in the navigation bar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString Title;
+	FString NavBarTitle;
 
-	/** Navigation bar background color. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString NavBarColor;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideNavBarTitleColor = false;
 
-	/** Navigation bar title color (iOS: also the bar button color). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString NavBarTitleColor;
+	/** Color of the navigation bar title (iOS: also the bar buttons). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideNavBarTitleColor"))
+	FLinearColor NavBarTitleColor = FLinearColor::White;
 
-	/** Background color of the inbox. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString BackgroundColor;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideNavBarColor = false;
 
-	/** Back button color. Android only. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString BackButtonColor;
+	/** Background color of the navigation bar. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideNavBarColor"))
+	FLinearColor NavBarColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideBackgroundColor = false;
+
+	/** Background color of the inbox screen. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideBackgroundColor"))
+	FLinearColor BackgroundColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideBackButtonColor = false;
+
+	/** Color of the back button. Android only. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideBackButtonColor"))
+	FLinearColor BackButtonColor = FLinearColor::White;
 
 	/**
-	 * Message tags to show as tabs (at most 2), in addition to the first "All" tab.
-	 * Only messages with a matching tag appear under each tab.
+	 * Message tags to show as tabs, for example "Offers" and "Rewards" (CleverTap uses at most 2). A first tab with all
+	 * messages is added before them. Without tags the inbox has no tabs.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
 	TArray<FString> Tabs;
 
-	/** Title of the first tab (default "ALL"). */
+	/** Title of the first tab, which lists all messages. Only used when Tabs is set. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
 	FString FirstTabTitle;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideSelectedTabTextColor = false;
+
 	/** Text color of the selected tab. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString SelectedTabColor;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideSelectedTabTextColor"))
+	FLinearColor SelectedTabTextColor = FLinearColor::White;
 
-	/** Text color of the tabs that aren't selected. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString UnselectedTabColor;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideUnselectedTabTextColor = false;
 
-	/** Android: color of the line under the selected tab. iOS: background color of the selected tab. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString SelectedTabIndicatorColor;
+	/** Text color of the tabs that are not selected. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideUnselectedTabTextColor"))
+	FLinearColor UnselectedTabTextColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideSelectedTabIndicatorColor = false;
+
+	/** Highlight of the selected tab: the indicator line under it on Android, its background on iOS. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideSelectedTabIndicatorColor"))
+	FLinearColor SelectedTabIndicatorColor = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideTabBackgroundColor = false;
 
 	/** Background color of the tab bar. Android only. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString TabBackgroundColor;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideTabBackgroundColor"))
+	FLinearColor TabBackgroundColor = FLinearColor::White;
 
 	/** Text shown when there are no messages. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
 	FString NoMessageText;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (InlineEditConditionToggle))
+	bool bOverrideNoMessageTextColor = false;
+
 	/** Color of the text shown when there are no messages. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox")
-	FString NoMessageTextColor;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "CleverTap|AppInbox", meta = (EditCondition = "bOverrideNoMessageTextColor"))
+	FLinearColor NoMessageTextColor = FLinearColor::White;
+
+	// C++ setters: set the color and switch its override on. An FColor is read as sRGB, like Unity's Color32.
+	FCleverTapInboxStyleConfig& SetNavBarTitleColor(const FLinearColor& Color) { return Set(NavBarTitleColor, bOverrideNavBarTitleColor, Color); }
+	FCleverTapInboxStyleConfig& SetNavBarColor(const FLinearColor& Color) { return Set(NavBarColor, bOverrideNavBarColor, Color); }
+	FCleverTapInboxStyleConfig& SetBackgroundColor(const FLinearColor& Color) { return Set(BackgroundColor, bOverrideBackgroundColor, Color); }
+	FCleverTapInboxStyleConfig& SetBackButtonColor(const FLinearColor& Color) { return Set(BackButtonColor, bOverrideBackButtonColor, Color); }
+	FCleverTapInboxStyleConfig& SetSelectedTabTextColor(const FLinearColor& Color) { return Set(SelectedTabTextColor, bOverrideSelectedTabTextColor, Color); }
+	FCleverTapInboxStyleConfig& SetUnselectedTabTextColor(const FLinearColor& Color) { return Set(UnselectedTabTextColor, bOverrideUnselectedTabTextColor, Color); }
+	FCleverTapInboxStyleConfig& SetSelectedTabIndicatorColor(const FLinearColor& Color) { return Set(SelectedTabIndicatorColor, bOverrideSelectedTabIndicatorColor, Color); }
+	FCleverTapInboxStyleConfig& SetTabBackgroundColor(const FLinearColor& Color) { return Set(TabBackgroundColor, bOverrideTabBackgroundColor, Color); }
+	FCleverTapInboxStyleConfig& SetNoMessageTextColor(const FLinearColor& Color) { return Set(NoMessageTextColor, bOverrideNoMessageTextColor, Color); }
+
+	/** "#RRGGBB" (sRGB, alpha dropped) for a color, as both native SDKs expect. */
+	static FString ToHex(const FLinearColor& Color)
+	{
+		const FColor C = Color.ToFColor(true);
+		return FString::Printf(TEXT("#%02X%02X%02X"), C.R, C.G, C.B);
+	}
+
+private:
+	FCleverTapInboxStyleConfig& Set(FLinearColor& Field, bool& bOverride, const FLinearColor& Color)
+	{
+		Field = Color;
+		bOverride = true;
+		return *this;
+	}
 };
 
 /** A text with its color, as set in the CleverTap dashboard. */

@@ -670,33 +670,15 @@ FString InboxMessagesToJsonString(NSArray* Messages)
 	return JsonObjectToFString(Array);
 }
 
-// "#RRGGBB" or "#AARRGGBB" (same as Android's Color.parseColor). nil if empty or invalid, so the SDK default is kept.
-UIColor* ColorFromHexString(const FString& Hex)
+// A style color when its override is on (sRGB, alpha dropped like Android), else nil so the SDK default is kept.
+UIColor* StyleColor(bool bOverride, const FLinearColor& Color)
 {
-	FString Digits = Hex.TrimStartAndEnd();
-	Digits.RemoveFromStart(TEXT("#"));
-	if (Digits.Len() != 6 && Digits.Len() != 8)
+	if (!bOverride)
 	{
-		if (!Hex.IsEmpty())
-		{
-			UE_LOG(LogCleverTap, Warning, TEXT("App Inbox style: invalid color \"%s\" ignored"), *Hex);
-		}
 		return nil;
 	}
-	for (TCHAR Char : Digits)
-	{
-		if (!FChar::IsHexDigit(Char))
-		{
-			UE_LOG(LogCleverTap, Warning, TEXT("App Inbox style: invalid color \"%s\" ignored"), *Hex);
-			return nil;
-		}
-	}
-	const uint32 Value = FParse::HexNumber(*Digits);
-	const CGFloat Alpha = Digits.Len() == 8 ? ((Value >> 24) & 0xFF) / 255.0 : 1.0;
-	return [UIColor colorWithRed:((Value >> 16) & 0xFF) / 255.0
-						   green:((Value >> 8) & 0xFF) / 255.0
-							blue:(Value & 0xFF) / 255.0
-						   alpha:Alpha];
+	const FColor C = Color.ToFColor(true);
+	return [UIColor colorWithRed:C.R / 255.0 green:C.G / 255.0 blue:C.B / 255.0 alpha:1.0];
 }
 
 NSString* NonEmptyNSString(const FString& Value)
@@ -707,16 +689,16 @@ NSString* NonEmptyNSString(const FString& Value)
 CleverTapInboxStyleConfig* ToInboxStyleConfig(const FCleverTapInboxStyleConfig& Config)
 {
 	CleverTapInboxStyleConfig* Result = [CleverTapInboxStyleConfig new];
-	Result.title = NonEmptyNSString(Config.Title);
-	Result.navigationBarTintColor = ColorFromHexString(Config.NavBarColor);
-	Result.navigationTintColor = ColorFromHexString(Config.NavBarTitleColor);
-	Result.backgroundColor = ColorFromHexString(Config.BackgroundColor);
+	Result.title = NonEmptyNSString(Config.NavBarTitle);
+	Result.navigationBarTintColor = StyleColor(Config.bOverrideNavBarColor, Config.NavBarColor);
+	Result.navigationTintColor = StyleColor(Config.bOverrideNavBarTitleColor, Config.NavBarTitleColor);
+	Result.backgroundColor = StyleColor(Config.bOverrideBackgroundColor, Config.BackgroundColor);
 	Result.firstTabTitle = NonEmptyNSString(Config.FirstTabTitle);
-	Result.tabSelectedTextColor = ColorFromHexString(Config.SelectedTabColor);
-	Result.tabUnSelectedTextColor = ColorFromHexString(Config.UnselectedTabColor);
-	Result.tabSelectedBgColor = ColorFromHexString(Config.SelectedTabIndicatorColor);
+	Result.tabSelectedTextColor = StyleColor(Config.bOverrideSelectedTabTextColor, Config.SelectedTabTextColor);
+	Result.tabUnSelectedTextColor = StyleColor(Config.bOverrideUnselectedTabTextColor, Config.UnselectedTabTextColor);
+	Result.tabSelectedBgColor = StyleColor(Config.bOverrideSelectedTabIndicatorColor, Config.SelectedTabIndicatorColor);
 	Result.noMessageViewText = NonEmptyNSString(Config.NoMessageText);
-	Result.noMessageViewTextColor = ColorFromHexString(Config.NoMessageTextColor);
+	Result.noMessageViewTextColor = StyleColor(Config.bOverrideNoMessageTextColor, Config.NoMessageTextColor);
 	if (Config.Tabs.Num() > 0)
 	{
 		NSMutableArray* Tabs = [NSMutableArray new];

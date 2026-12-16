@@ -312,25 +312,31 @@ TArray<FCleverTapInboxMessage> ParseMessages(const FString& JsonArray)
 FString StyleConfigToJson(const FCleverTapInboxStyleConfig& Config)
 {
 	const FJsonObjectPtr Obj = MakeShared<FJsonObject>();
-	auto SetIfNotEmpty = [&Obj](const TCHAR* Field, const FString& Value) {
+	auto SetText = [&Obj](const TCHAR* Field, const FString& Value) {
 		if (!Value.IsEmpty())
 		{
 			Obj->SetStringField(Field, Value);
 		}
 	};
-	// Keys match the Android bridge (UECleverTapBridge.showAppInbox) and Unity's style config keys.
-	SetIfNotEmpty(TEXT("navBarTitle"), Config.Title);
-	SetIfNotEmpty(TEXT("navBarColor"), Config.NavBarColor);
-	SetIfNotEmpty(TEXT("navBarTitleColor"), Config.NavBarTitleColor);
-	SetIfNotEmpty(TEXT("inboxBackgroundColor"), Config.BackgroundColor);
-	SetIfNotEmpty(TEXT("backButtonColor"), Config.BackButtonColor);
-	SetIfNotEmpty(TEXT("firstTabTitle"), Config.FirstTabTitle);
-	SetIfNotEmpty(TEXT("selectedTabColor"), Config.SelectedTabColor);
-	SetIfNotEmpty(TEXT("unselectedTabColor"), Config.UnselectedTabColor);
-	SetIfNotEmpty(TEXT("selectedTabIndicatorColor"), Config.SelectedTabIndicatorColor);
-	SetIfNotEmpty(TEXT("tabBackgroundColor"), Config.TabBackgroundColor);
-	SetIfNotEmpty(TEXT("noMessageText"), Config.NoMessageText);
-	SetIfNotEmpty(TEXT("noMessageTextColor"), Config.NoMessageTextColor);
+	auto SetColor = [&Obj](const TCHAR* Field, bool bOverride, const FLinearColor& Color) {
+		if (bOverride)
+		{
+			Obj->SetStringField(Field, FCleverTapInboxStyleConfig::ToHex(Color));
+		}
+	};
+	// Keys match the Android bridge (UECleverTapInbox.showAppInbox) and Unity's CleverTapInboxStyleConfig.ToDictionary().
+	SetText(TEXT("navBarTitle"), Config.NavBarTitle);
+	SetColor(TEXT("navBarTitleColor"), Config.bOverrideNavBarTitleColor, Config.NavBarTitleColor);
+	SetColor(TEXT("navBarColor"), Config.bOverrideNavBarColor, Config.NavBarColor);
+	SetColor(TEXT("inboxBackgroundColor"), Config.bOverrideBackgroundColor, Config.BackgroundColor);
+	SetColor(TEXT("backButtonColor"), Config.bOverrideBackButtonColor, Config.BackButtonColor);
+	SetText(TEXT("firstTabTitle"), Config.FirstTabTitle);
+	SetColor(TEXT("selectedTabColor"), Config.bOverrideSelectedTabTextColor, Config.SelectedTabTextColor);
+	SetColor(TEXT("unselectedTabColor"), Config.bOverrideUnselectedTabTextColor, Config.UnselectedTabTextColor);
+	SetColor(TEXT("selectedTabIndicatorColor"), Config.bOverrideSelectedTabIndicatorColor, Config.SelectedTabIndicatorColor);
+	SetColor(TEXT("tabBackgroundColor"), Config.bOverrideTabBackgroundColor, Config.TabBackgroundColor);
+	SetText(TEXT("noMessageText"), Config.NoMessageText);
+	SetColor(TEXT("noMessageTextColor"), Config.bOverrideNoMessageTextColor, Config.NoMessageTextColor);
 	if (Config.Tabs.Num() > 0)
 	{
 		TArray<TSharedPtr<FJsonValue>> Tabs;
