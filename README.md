@@ -485,6 +485,132 @@ CleverTap.DismissPipInApp();
 
 Calling `DismissPipInApp()` when no PIP in-app is currently visible is a no-op.
 
+## App Inbox
+App Inbox is a list of messages for each player (news, rewards, offers) that you send from the CleverTap dashboard.
+Messages stay in the inbox until the player deletes them or they expire. You can show them in two ways:
+
+- **The native inbox screen**: the CleverTap SDK draws it on top of the game (tabs, carousels, buttons, images).
+  One call: `ShowAppInbox()`.
+- **Your own inbox UI**: read the messages with `GetAllInboxMessages()` and draw them with UMG, so the inbox looks like
+  the rest of your game. The sample app has a complete example: `UInGameInboxWidget`
+  (`Source/CleverTapSample/Private/InGameInboxWidget.cpp`).
+
+App Inbox works on Android and iOS. In the Editor there are no messages and the calls do nothing.
+
+### Initialize the inbox
+Bind the inbox delegates, then call `InitializeInbox()`. `OnInboxInitialized` fires when the inbox is ready; call the other
+inbox functions after that.
+
+```c++
+// Header (in UMyCleverTapListener):
+//   UFUNCTION() void HandleInboxInitialized();
+//   UFUNCTION() void HandleInboxMessagesUpdated();
+
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnInboxInitialized.AddDynamic(this, &UMyCleverTapListener::HandleInboxInitialized);
+	CleverTap.OnInboxMessagesUpdated.AddDynamic(this, &UMyCleverTapListener::HandleInboxMessagesUpdated);
+	CleverTap.InitializeInbox();
+}
+
+void UMyCleverTapListener::HandleInboxInitialized()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	UE_LOG(LogTemp, Log, TEXT("Inbox ready: %d messages, %d unread"),
+		CleverTap.GetInboxMessageCount(), CleverTap.GetInboxMessageUnreadCount());
+}
+
+void UMyCleverTapListener::HandleInboxMessagesUpdated()
+{
+	// New messages arrived, or messages were read or deleted: update your unread badge or inbox UI here.
+}
+```
+
+New messages arrive on their own. To fetch them right away (for example when the player opens the inbox), call
+`FetchInbox()`; `OnInboxFetched(bool bSuccess)` fires when it's done.
+
+### Show the native inbox screen
+```c++
+FCleverTapInboxStyleConfig Style;          // leave a field empty to keep the default
+Style.Title = TEXT("Inbox");
+Style.NavBarColor = TEXT("#FFFFFF");
+Style.NavBarTitleColor = TEXT("#333333");
+Style.BackgroundColor = TEXT("#F2F2F2");
+Style.Tabs = { TEXT("Offers"), TEXT("Promotions") }; // message tags shown as tabs (at most 2)
+Style.FirstTabTitle = TEXT("All");
+Style.NoMessageText = TEXT("No messages yet");
+
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.ShowAppInbox(Style);   // pass FCleverTapInboxStyleConfig() for the default look
+```
+
+Close it from code with `DismissAppInbox()`.
+
+| Style field | What it sets | Platforms |
+|---|---|---|
+| `Title` | Navigation bar title | Android, iOS |
+| `NavBarColor` / `NavBarTitleColor` | Navigation bar background / title color | Android, iOS |
+| `BackgroundColor` | Inbox background | Android, iOS |
+| `Tabs` / `FirstTabTitle` | Tag tabs (max 2) and the title of the first "all messages" tab | Android, iOS |
+| `SelectedTabColor` / `UnselectedTabColor` | Tab text colors | Android, iOS |
+| `SelectedTabIndicatorColor` | Android: line under the selected tab. iOS: background of the selected tab | Android, iOS |
+| `NoMessageText` / `NoMessageTextColor` | Text shown when the inbox is empty | Android, iOS |
+| `BackButtonColor` | Back button color | Android only |
+| `TabBackgroundColor` | Tab bar background | Android only |
+
+Colors are hex strings like `"#FF0000"` (`"#AARRGGBB"` also works).
+
+When the player taps a message or a button in the native inbox, these delegates fire:
+- `OnInboxItemClicked(Message, ContentPageIndex, ButtonIndex)`: `ContentPageIndex` is the carousel page,
+  `ButtonIndex` is the tapped button, or `-1` if the message itself was tapped.
+- `OnInboxButtonClicked(CustomExtras)`: a button with custom key/value pairs was tapped; the pairs are in
+  `CustomExtras`.
+
+The native inbox records "Notification Viewed" and "Notification Clicked" events itself.
+
+### Build your own inbox UI
+`GetAllInboxMessages()` and `GetUnreadInboxMessages()` return `FCleverTapInboxMessage` structs (also in Blueprint):
+
+```c++
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+for (const FCleverTapInboxMessage& Message : CleverTap.GetAllInboxMessages())
+{
+	// Simple and icon messages have one page; carousels have one page per slide.
+	const FCleverTapInboxContent& Page = Message.Contents[0];
+	UE_LOG(LogTemp, Log, TEXT("%s: %s (read: %d, image: %s, buttons: %d)"), *Message.MessageId,
+		*Page.Title.Text, Message.bIsRead, *Page.Media.Url, Page.Links.Num());
+
+	// When your UI shows the message:
+	CleverTap.RecordInboxNotificationViewedEventForID(Message.MessageId);
+}
+```
+
+| `FCleverTapInboxMessage` field | Meaning |
+|---|---|
+| `MessageId`, `CampaignId` | Message and campaign IDs |
+| `bIsRead` | Whether the message was marked read |
+| `Date`, `Expires` | Delivery and expiry time, Unix seconds (`Expires` 0 = never) |
+| `Type` | `"simple"`, `"message-icon"`, `"carousel"` or `"carousel-image"` |
+| `Tags`, `CustomData` | Filter tags, and the custom key/value pairs set in the dashboard |
+| `Contents` | Pages: `Title` / `Message` (text + color), `Media` / `Icon` (URL + type), `ActionUrl` (opened when the message is tapped; the URL for the platform the game runs on), `Links` (buttons) |
+| `JsonPayload` | The full message JSON from the native SDK |
+
+Each button in `Links` has a `Type`: `"url"` (open `Url`), `"copy"` (copy `CopyText` to the clipboard) or `"kv"` (custom
+`KeyValues` for your game to handle).
+
+Your UI is responsible for the analytics the native screen records by itself:
+- `RecordInboxNotificationViewedEventForID(MessageId)` when a message is shown.
+- `RecordInboxNotificationClickedEventForID(MessageId)` when the message or one of its buttons is tapped.
+
+Other calls: `GetInboxMessageForId(MessageId, bFound)`, `MarkReadInboxMessageForID(MessageId)`,
+`MarkReadInboxMessagesForIDs(MessageIds)`, `DeleteInboxMessageForID(MessageId)`, `DeleteInboxMessagesForIDs(MessageIds)`.
+Refresh your UI right after marking read or deleting (on Android these calls also fire `OnInboxMessagesUpdated`).
+
+> [!NOTE]
+> On Android the native inbox screen needs the `com.google.android.material` library. The plugin adds it to your
+> Gradle build automatically.
+
 ## Gaming Performance — PauseSDK / ResumeSDK
 
 During latency-sensitive gameplay sequences (boss fights, loading screens, cutscenes), use `PauseSDK()` to stop CleverTap from uploading events. Events are still recorded locally while paused and will be uploaded when `ResumeSDK()` is called — no data is lost.

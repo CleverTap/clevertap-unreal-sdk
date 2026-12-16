@@ -78,6 +78,24 @@ void SetLocale(JNIEnv* Env, jobject CleverTapInstance, const FString& Locale);
 
 void EnableIntentNotifications(JNIEnv* Env);
 
+// App Inbox
+void RegisterInboxListeners(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr);
+void InitializeInbox(JNIEnv* Env, jobject CleverTapInstance);
+void FetchInbox(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr);
+void ShowAppInbox(JNIEnv* Env, jobject CleverTapInstance, const FString& StyleConfigJson);
+void DismissAppInbox(JNIEnv* Env, jobject CleverTapInstance);
+int32 GetInboxMessageCount(JNIEnv* Env, jobject CleverTapInstance);
+int32 GetInboxMessageUnreadCount(JNIEnv* Env, jobject CleverTapInstance);
+FString GetAllInboxMessagesJson(JNIEnv* Env, jobject CleverTapInstance);
+FString GetUnreadInboxMessagesJson(JNIEnv* Env, jobject CleverTapInstance);
+FString GetInboxMessageJsonForId(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+void DeleteInboxMessage(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+void DeleteInboxMessagesForIDs(JNIEnv* Env, jobject CleverTapInstance, const TArray<FString>& MessageIds);
+void MarkReadInboxMessage(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+void MarkReadInboxMessagesForIDs(JNIEnv* Env, jobject CleverTapInstance, const TArray<FString>& MessageIds);
+void PushInboxNotificationViewedEvent(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+void PushInboxNotificationClickedEvent(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+
 // Product Experiences (Variables)
 void DefineStringVariable(JNIEnv* Env, jobject CleverTapInstance, const FString& Name, const FString& DefaultValue);
 void DefineIntVariable(JNIEnv* Env, jobject CleverTapInstance, const FString& Name, int32 DefaultValue);

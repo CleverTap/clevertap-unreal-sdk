@@ -1,6 +1,8 @@
 // Copyright CleverTap All Rights Reserved.
 #pragma once
 
+#include "CleverTapInbox.h"
+#include "CleverTapProperties.h"
 #include "GameFramework/HUD.h"
 #include "CppDemonstrationHUD.generated.h"
 
@@ -76,6 +78,29 @@ private:
 
 	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
 	static void CallGetActiveNotificationCount();
+
+	/** App Inbox "Initialize" button (Unity CTExample AppInbox.cs). The toast "On CleverTap Inbox Initialize" confirms it. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	static void CallInitializeInbox();
+
+	/** App Inbox "Show Inbox" button: the native inbox screen with a sample style. Before Initialize it waits and opens
+	 *  once the inbox is ready (same as Unity). */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	static void CallShowAppInbox();
+
+	/** App Inbox "Show In-Game Inbox" button (Unity: "Show Unity App Inbox"): the inbox drawn with Unreal UI
+	 *  (UInGameInboxWidget). Needs Initialize first. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	static void CallShowInGameInbox();
+
+	UFUNCTION() // For dynamic binding
+	void HandleInboxInitialized();
+
+	UFUNCTION() // For dynamic binding
+	void HandleInboxItemClicked(const FCleverTapInboxMessage& Message, int32 ContentPageIndex, int32 ButtonIndex);
+
+	UFUNCTION() // For dynamic binding
+	void HandleInboxButtonClicked(const FCleverTapProperties& CustomExtras);
 
 	void LocalizeAndroidNotificationChannels();
 

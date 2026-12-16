@@ -5,7 +5,9 @@
 #include "Android/AndroidCleverTapPropertiesJNI.h"
 #include "Android/AndroidJNIUtilities.h"
 
+#include "Android/AndroidJavaEnv.h"
 #include "Async/Async.h"
+#include "CleverTapInboxParser.h"
 #include "CleverTapLog.h"
 #include "CleverTapLogLevel.h"
 #include "CleverTapUtilities.h"
@@ -61,6 +63,7 @@ void UAndroidCleverTapInstance::Initialize(JNIEnv* Env, jobject JavaCleverTapIns
 	JNI::SetPushNotificationClickedListener(Env, JavaCleverTapInstance, ListenerInstance);
 	JNI::SetInAppNotificationListener(Env, JavaCleverTapInstance, ListenerInstance);
 	JNI::SetInAppNotificationButtonListener(Env, JavaCleverTapInstance, ListenerInstance);
+	JNI::RegisterInboxListeners(Env, JavaCleverTapInstance, reinterpret_cast<jlong>(this));
 }
 
 UAndroidCleverTapInstance::~UAndroidCleverTapInstance()
@@ -707,5 +710,162 @@ Java_com_clevertap_android_unreal_UECleverTapBridge_nativeOnVariablesChanged__J(
 	JNIEnv* Env, jclass Class, jlong NativeInstancePtr)
 {
 	UAndroidCleverTapInstance::BroadcastOnVariablesChanged(NativeInstancePtr);
+}
+}
+
+//
+// App Inbox
+//
+
+void UAndroidCleverTapInstance::InitializeInbox()
+{
+	JNI::InitializeInbox(JNI::GetJNIEnv(), JavaCleverTapInstance);
+}
+
+void UAndroidCleverTapInstance::FetchInbox()
+{
+	JNI::FetchInbox(JNI::GetJNIEnv(), JavaCleverTapInstance, reinterpret_cast<jlong>(this));
+}
+
+void UAndroidCleverTapInstance::ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig)
+{
+	JNI::ShowAppInbox(JNI::GetJNIEnv(), JavaCleverTapInstance, CleverTapSDK::Inbox::StyleConfigToJson(StyleConfig));
+}
+
+void UAndroidCleverTapInstance::DismissAppInbox()
+{
+	JNI::DismissAppInbox(JNI::GetJNIEnv(), JavaCleverTapInstance);
+}
+
+int32 UAndroidCleverTapInstance::GetInboxMessageCount()
+{
+	return JNI::GetInboxMessageCount(JNI::GetJNIEnv(), JavaCleverTapInstance);
+}
+
+int32 UAndroidCleverTapInstance::GetInboxMessageUnreadCount()
+{
+	return JNI::GetInboxMessageUnreadCount(JNI::GetJNIEnv(), JavaCleverTapInstance);
+}
+
+FString UAndroidCleverTapInstance::GetAllInboxMessagesJson()
+{
+	return JNI::GetAllInboxMessagesJson(JNI::GetJNIEnv(), JavaCleverTapInstance);
+}
+
+FString UAndroidCleverTapInstance::GetUnreadInboxMessagesJson()
+{
+	return JNI::GetUnreadInboxMessagesJson(JNI::GetJNIEnv(), JavaCleverTapInstance);
+}
+
+FString UAndroidCleverTapInstance::GetInboxMessageJsonForId(const FString& MessageId)
+{
+	return JNI::GetInboxMessageJsonForId(JNI::GetJNIEnv(), JavaCleverTapInstance, MessageId);
+}
+
+void UAndroidCleverTapInstance::DeleteInboxMessageForID(const FString& MessageId)
+{
+	JNI::DeleteInboxMessage(JNI::GetJNIEnv(), JavaCleverTapInstance, MessageId);
+}
+
+void UAndroidCleverTapInstance::DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	JNI::DeleteInboxMessagesForIDs(JNI::GetJNIEnv(), JavaCleverTapInstance, MessageIds);
+}
+
+void UAndroidCleverTapInstance::MarkReadInboxMessageForID(const FString& MessageId)
+{
+	JNI::MarkReadInboxMessage(JNI::GetJNIEnv(), JavaCleverTapInstance, MessageId);
+}
+
+void UAndroidCleverTapInstance::MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	JNI::MarkReadInboxMessagesForIDs(JNI::GetJNIEnv(), JavaCleverTapInstance, MessageIds);
+}
+
+void UAndroidCleverTapInstance::RecordInboxNotificationViewedEventForID(const FString& MessageId)
+{
+	JNI::PushInboxNotificationViewedEvent(JNI::GetJNIEnv(), JavaCleverTapInstance, MessageId);
+}
+
+void UAndroidCleverTapInstance::RecordInboxNotificationClickedEventForID(const FString& MessageId)
+{
+	JNI::PushInboxNotificationClickedEvent(JNI::GetJNIEnv(), JavaCleverTapInstance, MessageId);
+}
+
+void UAndroidCleverTapInstance::BroadcastOnInboxInitialized(jlong NativeInstancePtr)
+{
+	AsyncTask(ENamedThreads::GameThread, [NativeInstancePtr]() {
+		if (auto* Inst = CheckedInstancePtr(NativeInstancePtr))
+			Inst->OnInboxInitialized.Broadcast();
+	});
+}
+
+void UAndroidCleverTapInstance::BroadcastOnInboxMessagesUpdated(jlong NativeInstancePtr)
+{
+	AsyncTask(ENamedThreads::GameThread, [NativeInstancePtr]() {
+		if (auto* Inst = CheckedInstancePtr(NativeInstancePtr))
+			Inst->OnInboxMessagesUpdated.Broadcast();
+	});
+}
+
+void UAndroidCleverTapInstance::BroadcastOnInboxFetched(jlong NativeInstancePtr, bool bSuccess)
+{
+	AsyncTask(ENamedThreads::GameThread, [NativeInstancePtr, bSuccess]() {
+		if (auto* Inst = CheckedInstancePtr(NativeInstancePtr))
+			Inst->OnInboxFetched.Broadcast(bSuccess);
+	});
+}
+
+void UAndroidCleverTapInstance::BroadcastOnInboxButtonClicked(
+	jlong NativeInstancePtr, const FCleverTapProperties& CustomExtras)
+{
+	AsyncTask(ENamedThreads::GameThread, [NativeInstancePtr, CustomExtras]() {
+		if (auto* Inst = CheckedInstancePtr(NativeInstancePtr))
+			Inst->OnInboxButtonClicked.Broadcast(CustomExtras);
+	});
+}
+
+void UAndroidCleverTapInstance::BroadcastOnInboxItemClicked(
+	jlong NativeInstancePtr, const FString& MessageJson, int32 ContentPageIndex, int32 ButtonIndex)
+{
+	AsyncTask(ENamedThreads::GameThread, [NativeInstancePtr, MessageJson, ContentPageIndex, ButtonIndex]() {
+		if (auto* Inst = CheckedInstancePtr(NativeInstancePtr))
+			Inst->BroadcastInboxItemClicked(MessageJson, ContentPageIndex, ButtonIndex);
+	});
+}
+
+// JNI entry points for UECleverTapInbox.java (any thread)
+extern "C"
+{
+JNIEXPORT void JNICALL Java_com_clevertap_android_unreal_UECleverTapInbox_nativeOnInboxInitialized(
+	JNIEnv* Env, jclass Class, jlong NativeInstancePtr)
+{
+	UAndroidCleverTapInstance::BroadcastOnInboxInitialized(NativeInstancePtr);
+}
+
+JNIEXPORT void JNICALL Java_com_clevertap_android_unreal_UECleverTapInbox_nativeOnInboxMessagesUpdated(
+	JNIEnv* Env, jclass Class, jlong NativeInstancePtr)
+{
+	UAndroidCleverTapInstance::BroadcastOnInboxMessagesUpdated(NativeInstancePtr);
+}
+
+JNIEXPORT void JNICALL Java_com_clevertap_android_unreal_UECleverTapInbox_nativeOnInboxFetched(
+	JNIEnv* Env, jclass Class, jlong NativeInstancePtr, jboolean bSuccess)
+{
+	UAndroidCleverTapInstance::BroadcastOnInboxFetched(NativeInstancePtr, bSuccess == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_clevertap_android_unreal_UECleverTapInbox_nativeOnInboxButtonClick(
+	JNIEnv* Env, jclass Class, jlong NativeInstancePtr, jobject Payload)
+{
+	UAndroidCleverTapInstance::BroadcastOnInboxButtonClicked(
+		NativeInstancePtr, JNI::ConvertJavaMapToCleverTapProperties(Env, Payload));
+}
+
+JNIEXPORT void JNICALL Java_com_clevertap_android_unreal_UECleverTapInbox_nativeOnInboxItemClicked(
+	JNIEnv* Env, jclass Class, jlong NativeInstancePtr, jstring MessageJson, jint ContentPageIndex, jint ButtonIndex)
+{
+	UAndroidCleverTapInstance::BroadcastOnInboxItemClicked(NativeInstancePtr,
+		MessageJson ? FJavaHelper::FStringFromParam(Env, MessageJson) : FString{}, ContentPageIndex, ButtonIndex);
 }
 }

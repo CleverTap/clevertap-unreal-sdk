@@ -15,6 +15,7 @@
 #include "ViewModels/CppProfileTabViewModel.h"
 #include "ViewModels/CppUserProfileViewModel.h"
 #include "CleverTapGameEvents.h"
+#include "InGameInboxWidget.h"
 
 namespace {
 const FString SAVE_GAME_SLOT_NAME = TEXT("CppSaveState");
@@ -71,6 +72,12 @@ void ACppDemonstrationHUD::BeginPlay()
 	check(CleverTapSys->IsSharedInstanceInitialized());
 
 	LocalizeAndroidNotificationChannels();
+
+	// App Inbox QA: log the inbox callbacks (the App Inbox tab's Initialize button calls CallInitializeInbox)
+	UCleverTapInstance& CleverTapInst = CleverTapSys->SharedInstance();
+	CleverTapInst.OnInboxInitialized.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleInboxInitialized);
+	CleverTapInst.OnInboxItemClicked.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleInboxItemClicked);
+	CleverTapInst.OnInboxButtonClicked.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleInboxButtonClicked);
 
 	Super::BeginPlay();
 
@@ -525,6 +532,93 @@ void ACppDemonstrationHUD::CallGetActiveNotificationCount() // static
 		UE_LOG(LogCleverTapSample, Display, TEXT("[NotificationCount] %d notification(s) in the tray"), Count);
 		ShowQAMessage(FString::Printf(TEXT("%d notification(s) in the tray"), Count));
 	});
+}
+
+namespace
+{
+// App Inbox QA, same flow as Unity's CTExample AppInbox.cs: "Initialize" first; "Show Inbox" before that waits and
+// opens when the inbox is ready; "Show In-Game Inbox" (Unity: "Show Unity App Inbox") needs it to be ready.
+bool bInboxReady = false;
+bool bShowNativeInboxWhenReady = false;
+
+void OpenNativeInbox()
+{
+	UCleverTapInstance& CleverTapInst = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	// Same style as Unity's CTExample "Show Inbox" button
+	FCleverTapInboxStyleConfig Style;
+	Style.Title = TEXT("My App Inbox");
+	Style.NavBarTitleColor = TEXT("#FF0000");
+	Style.NavBarColor = TEXT("#FFFFFF");
+	Style.BackgroundColor = TEXT("#AED6F1");
+	Style.BackButtonColor = TEXT("#00FF00");
+	Style.UnselectedTabColor = TEXT("#0000FF");
+	Style.SelectedTabColor = TEXT("#FF0000");
+	Style.NoMessageText = TEXT("No message(s)");
+	Style.NoMessageTextColor = TEXT("#FF0000");
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] ShowAppInbox, %d message(s), %d unread"),
+		CleverTapInst.GetInboxMessageCount(), CleverTapInst.GetInboxMessageUnreadCount());
+	CleverTapInst.ShowAppInbox(Style);
+}
+} // namespace
+
+void ACppDemonstrationHUD::CallInitializeInbox() // static
+{
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] InitializeInbox"));
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().InitializeInbox();
+}
+
+void ACppDemonstrationHUD::CallShowAppInbox() // static
+{
+	if (!bInboxReady)
+	{
+		UE_LOG(LogCleverTapSample, Warning, TEXT("[AppInbox] Inbox not initialized."));
+		ShowQAMessage(TEXT("Inbox not initialized. Tap Initialize; it opens when ready."));
+		bShowNativeInboxWhenReady = true;
+		return;
+	}
+	OpenNativeInbox();
+}
+
+void ACppDemonstrationHUD::CallShowInGameInbox() // static
+{
+#if PLATFORM_ANDROID || PLATFORM_IOS
+	if (!bInboxReady)
+	{
+		UE_LOG(LogCleverTapSample, Warning, TEXT("[AppInbox] Inbox not initialized."));
+		ShowQAMessage(TEXT("Inbox not initialized. Tap Initialize first."));
+		return;
+	}
+#endif
+	// In the Editor there's no inbox (null instance); the empty inbox still opens so its layout can be checked.
+	UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] Showing the in-game inbox"));
+	UInGameInboxWidget::Show(World);
+}
+
+void ACppDemonstrationHUD::HandleInboxInitialized()
+{
+	bInboxReady = true;
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] OnInboxInitialized"));
+	ShowQAMessage(TEXT("On CleverTap Inbox Initialize")); // Unity's toast text
+	if (bShowNativeInboxWhenReady)
+	{
+		bShowNativeInboxWhenReady = false;
+		OpenNativeInbox();
+	}
+}
+
+void ACppDemonstrationHUD::HandleInboxItemClicked(
+	const FCleverTapInboxMessage& Message, int32 ContentPageIndex, int32 ButtonIndex)
+{
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] OnInboxItemClicked: id=%s page=%d button=%d"), *Message.MessageId,
+		ContentPageIndex, ButtonIndex);
+	ShowQAMessage(FString::Printf(TEXT("Inbox item clicked (page %d, button %d)"), ContentPageIndex, ButtonIndex));
+}
+
+void ACppDemonstrationHUD::HandleInboxButtonClicked(const FCleverTapProperties& CustomExtras)
+{
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] OnInboxButtonClicked: %s"), *ToDebugString(CustomExtras));
+	ShowQAMessage(TEXT("Inbox button clicked: ") + ToDebugString(CustomExtras));
 }
 
 void ACppDemonstrationHUD::LocalizeAndroidNotificationChannels()

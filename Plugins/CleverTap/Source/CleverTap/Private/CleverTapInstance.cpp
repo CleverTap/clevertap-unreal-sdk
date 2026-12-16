@@ -1,6 +1,7 @@
 // Copyright CleverTap All Rights Reserved.
 #include "CleverTapInstance.h"
 
+#include "CleverTapInboxParser.h"
 #include "CleverTapLog.h"
 #include "CleverTapUtilities.h"
 
@@ -232,4 +233,38 @@ void UCleverTapInstance::ApplyProfileToStruct(const UStruct* StructDef, void* Ta
 
 		ApplyCleverTapPropertyValueToStruct(MaybeValue.GetValue(), StructDef, Property, TargetStructInstance);
 	}
+}
+
+// App Inbox: the platforms return the native message JSON; parsing happens here once for both.
+
+TArray<FCleverTapInboxMessage> UCleverTapInstance::GetAllInboxMessages()
+{
+	return CleverTapSDK::Inbox::ParseMessages(GetAllInboxMessagesJson());
+}
+
+TArray<FCleverTapInboxMessage> UCleverTapInstance::GetUnreadInboxMessages()
+{
+	return CleverTapSDK::Inbox::ParseMessages(GetUnreadInboxMessagesJson());
+}
+
+FCleverTapInboxMessage UCleverTapInstance::GetInboxMessageForId(const FString& MessageId, bool& bFound)
+{
+	FCleverTapInboxMessage Message;
+	bFound = !MessageId.IsEmpty() && CleverTapSDK::Inbox::ParseMessage(GetInboxMessageJsonForId(MessageId), Message)
+		&& Message.IsValid();
+	if (!bFound)
+	{
+		Message = FCleverTapInboxMessage{};
+	}
+	return Message;
+}
+
+void UCleverTapInstance::BroadcastInboxItemClicked(const FString& MessageJson, int32 ContentPageIndex, int32 ButtonIndex)
+{
+	FCleverTapInboxMessage Message;
+	if (!CleverTapSDK::Inbox::ParseMessage(MessageJson, Message))
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("App Inbox: couldn't parse the clicked message"));
+	}
+	OnInboxItemClicked.Broadcast(Message, ContentPageIndex, ButtonIndex);
 }

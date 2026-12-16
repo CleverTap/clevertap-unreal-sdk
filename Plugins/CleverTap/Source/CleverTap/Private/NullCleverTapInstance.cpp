@@ -196,6 +196,50 @@ void UNullCleverTapInstance::SetLocale(const FString& Locale)
 	CleverTapSDK::Ignore(Locale);
 }
 
+// App Inbox: no inbox in the Editor. Getters return 0 / empty; FetchInbox() reports failure (like FetchVariables()).
+void UNullCleverTapInstance::InitializeInbox() {}
+void UNullCleverTapInstance::FetchInbox()
+{
+	OnInboxFetched.Broadcast(false);
+}
+void UNullCleverTapInstance::ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig)
+{
+	CleverTapSDK::Ignore(StyleConfig);
+}
+void UNullCleverTapInstance::DismissAppInbox() {}
+int32 UNullCleverTapInstance::GetInboxMessageCount()
+{
+	return 0;
+}
+int32 UNullCleverTapInstance::GetInboxMessageUnreadCount()
+{
+	return 0;
+}
+void UNullCleverTapInstance::DeleteInboxMessageForID(const FString& MessageId)
+{
+	CleverTapSDK::Ignore(MessageId);
+}
+void UNullCleverTapInstance::DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	CleverTapSDK::Ignore(MessageIds);
+}
+void UNullCleverTapInstance::MarkReadInboxMessageForID(const FString& MessageId)
+{
+	CleverTapSDK::Ignore(MessageId);
+}
+void UNullCleverTapInstance::MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	CleverTapSDK::Ignore(MessageIds);
+}
+void UNullCleverTapInstance::RecordInboxNotificationViewedEventForID(const FString& MessageId)
+{
+	CleverTapSDK::Ignore(MessageId);
+}
+void UNullCleverTapInstance::RecordInboxNotificationClickedEventForID(const FString& MessageId)
+{
+	CleverTapSDK::Ignore(MessageId);
+}
+
 void UNullCleverTapInstance::DefineStringVariable(const FString& Name, const FString& DefaultValue)
 	{ CleverTapSDK::Ignore(Name, DefaultValue); }
 

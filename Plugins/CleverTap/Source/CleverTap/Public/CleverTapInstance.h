@@ -1,6 +1,7 @@
 // Copyright CleverTap All Rights Reserved.
 #pragma once
 
+#include "CleverTapInbox.h"
 #include "CleverTapProperties.h"
 #include "CleverTapPushPrimerConfig.h"
 
@@ -57,6 +58,22 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnVariablesChanged);
  * Receives the result of GetActiveNotificationCount().
  */
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnActiveNotificationCount, int32, Count);
+
+/** Fired when the App Inbox is ready after InitializeInbox(). */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInboxInitialized);
+
+/** Fired when App Inbox messages are added, deleted or marked read. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInboxMessagesUpdated);
+
+/** Fired when FetchInbox() completes. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInboxFetched, bool, bSuccess);
+
+/** Fired when the player taps a button with custom key/value pairs in the native App Inbox. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInboxButtonClicked, const FCleverTapProperties&, CustomExtras);
+
+/** Fired when the player taps a message (or one of its buttons) in the native App Inbox. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnInboxItemClicked, const FCleverTapInboxMessage&, Message,
+	int32, ContentPageIndex, int32, ButtonIndex);
 
 /**
  * Status of if the user has granted permission to send push notifications.
@@ -898,6 +915,123 @@ public:
 	/** Delegate that fires whenever any variable value changes */
 	UPROPERTY(BlueprintAssignable, Category = "CleverTap|PE")
 	FOnVariablesChanged OnVariablesChanged;
+
+	// App Inbox
+	// =========
+	// Bind the delegates below first, then call InitializeInbox(). OnInboxInitialized fires when the inbox is ready;
+	// call the other functions after that. All delegates fire on the game thread. Android and iOS only: in the Editor
+	// the getters return 0 / empty and FetchInbox() reports failure.
+
+	/** Initializes the App Inbox for the current user. OnInboxInitialized fires when it's ready. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void InitializeInbox() PURE_VIRTUAL(UCleverTapInstance::InitializeInbox, ;);
+
+	/** Fetches new inbox messages from the server now. OnInboxFetched fires with the result. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void FetchInbox() PURE_VIRTUAL(UCleverTapInstance::FetchInbox, ;);
+
+	/**
+	 * Opens the native App Inbox screen (drawn by the CleverTap SDK) on top of the game.
+	 * Pass a default-constructed config to keep the SDK's default look.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig)
+		PURE_VIRTUAL(UCleverTapInstance::ShowAppInbox, ;);
+
+	/** Closes the native App Inbox screen if it's open. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void DismissAppInbox() PURE_VIRTUAL(UCleverTapInstance::DismissAppInbox, ;);
+
+	/** Number of inbox messages (read and unread). */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual int32 GetInboxMessageCount() PURE_VIRTUAL(UCleverTapInstance::GetInboxMessageCount, return 0;);
+
+	/** Number of unread inbox messages. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual int32 GetInboxMessageUnreadCount()
+		PURE_VIRTUAL(UCleverTapInstance::GetInboxMessageUnreadCount, return 0;);
+
+	/** All inbox messages, newest first. Use these to draw your own inbox UI. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	TArray<FCleverTapInboxMessage> GetAllInboxMessages();
+
+	/** Unread inbox messages. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	TArray<FCleverTapInboxMessage> GetUnreadInboxMessages();
+
+	/** The inbox message with this ID. bFound is false (and the result empty) if there's no such message. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	FCleverTapInboxMessage GetInboxMessageForId(const FString& MessageId, bool& bFound);
+
+	/** Deletes an inbox message. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void DeleteInboxMessageForID(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::DeleteInboxMessageForID, ;);
+
+	/** Deletes several inbox messages. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds)
+		PURE_VIRTUAL(UCleverTapInstance::DeleteInboxMessagesForIDs, ;);
+
+	/** Marks an inbox message as read. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void MarkReadInboxMessageForID(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::MarkReadInboxMessageForID, ;);
+
+	/** Marks several inbox messages as read. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds)
+		PURE_VIRTUAL(UCleverTapInstance::MarkReadInboxMessagesForIDs, ;);
+
+	/**
+	 * Records a "Notification Viewed" event for an inbox message. Call it when your own inbox UI shows the message
+	 * (the native inbox screen records it itself).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void RecordInboxNotificationViewedEventForID(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::RecordInboxNotificationViewedEventForID, ;);
+
+	/**
+	 * Records a "Notification Clicked" event for an inbox message. Call it when the player taps the message or one of
+	 * its buttons in your own inbox UI (the native inbox screen records it itself).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void RecordInboxNotificationClickedEventForID(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::RecordInboxNotificationClickedEventForID, ;);
+
+	/** Fires when the inbox is ready after InitializeInbox(). */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxInitialized OnInboxInitialized;
+
+	/** Fires when inbox messages arrive, are deleted or are marked read. Refresh your inbox UI here. */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxMessagesUpdated OnInboxMessagesUpdated;
+
+	/** Fires when FetchInbox() completes. */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxFetched OnInboxFetched;
+
+	/** Fires when the player taps a button with custom key/value pairs in the native inbox screen. */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxButtonClicked OnInboxButtonClicked;
+
+	/**
+	 * Fires when the player taps a message in the native inbox screen. ContentPageIndex is the carousel page; ButtonIndex
+	 *  is the tapped button, or -1 if the message itself was tapped.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxItemClicked OnInboxItemClicked;
+
+protected:
+	/** Platform hooks for the inbox getters: return the native message JSON (an array, or one object; "" if none). */
+	virtual FString GetAllInboxMessagesJson() PURE_VIRTUAL(UCleverTapInstance::GetAllInboxMessagesJson, return {};);
+	virtual FString GetUnreadInboxMessagesJson()
+		PURE_VIRTUAL(UCleverTapInstance::GetUnreadInboxMessagesJson, return {};);
+	virtual FString GetInboxMessageJsonForId(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::GetInboxMessageJsonForId, return {};);
+
+	/** Parses the native message JSON and broadcasts OnInboxItemClicked. Call on the game thread. */
+	void BroadcastInboxItemClicked(const FString& MessageJson, int32 ContentPageIndex, int32 ButtonIndex);
 
 private:
 	/** Copy all matching profile properties to a UStruct-based type T */

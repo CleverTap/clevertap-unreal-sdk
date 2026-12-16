@@ -446,6 +446,10 @@
 			implementation "androidx.core:core:1.13.0"
 			implementation 'com.android.installreferrer:installreferrer:2.2'
 
+			// App Inbox: CTInboxActivity uses material's TabLayout. The SDK's POM doesn't bring material
+			// (only appcompat/recyclerview), so without this the inbox crashes when it opens.
+			implementation "com.google.android.material:material:1.12.0"
+
 			// implementation "com.google.android.gms:play-services-ads:23.6.0" // Required only if you enable Google ADID collection in the SDK (turned off by default).
 			}
 		</insert>
@@ -620,11 +624,17 @@
 			-keep class com.clevertap.android.sdk.inapp.CTInAppNotification{*;}
 			-keep class com.clevertap.android.unreal.UECleverTapBridge{*;}
 			-keep class com.clevertap.android.unreal.UECleverTapListener{*;}
+			-keep class com.clevertap.android.unreal.UECleverTapInbox{*;}
+			-keep class com.clevertap.android.unreal.UECleverTapInbox$*{*;}
 
 			-keep interface com.clevertap.android.sdk.InAppNotificationButtonListener{*;}
 			-keep interface com.clevertap.android.sdk.InAppNotificationListener{*;}
 			-keep interface com.clevertap.android.sdk.pushnotification.CTPushNotificationListener{*;}
 			-keep interface com.clevertap.android.sdk.PushPermissionResponseListener{*;}
+			-keep interface com.clevertap.android.sdk.CTInboxListener{*;}
+			-keep interface com.clevertap.android.sdk.InboxMessageButtonListener{*;}
+			-keep interface com.clevertap.android.sdk.InboxMessageListener{*;}
+			-keep interface com.clevertap.android.sdk.FetchInboxCallback{*;}
 		</insert>
 
 		<if condition="UsePublishedCleverTapSDK">

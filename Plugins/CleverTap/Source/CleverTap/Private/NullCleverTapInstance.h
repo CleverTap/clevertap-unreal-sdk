@@ -73,6 +73,19 @@ public:
 	void SetOptOut(bool bIsOptingOut) override;
 	void SetNetworkInformationRecording(bool bEnableCollection) override;
 	void SetLocale(const FString& Locale) override;
+
+	void InitializeInbox() override;
+	void FetchInbox() override;
+	void ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig) override;
+	void DismissAppInbox() override;
+	int32 GetInboxMessageCount() override;
+	int32 GetInboxMessageUnreadCount() override;
+	void DeleteInboxMessageForID(const FString& MessageId) override;
+	void DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds) override;
+	void MarkReadInboxMessageForID(const FString& MessageId) override;
+	void MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds) override;
+	void RecordInboxNotificationViewedEventForID(const FString& MessageId) override;
+	void RecordInboxNotificationClickedEventForID(const FString& MessageId) override;
 	
 	void DefineStringVariable(const FString& Name, const FString& DefaultValue) override;
 	void DefineIntVariable(const FString& Name, int32 DefaultValue) override;
@@ -93,4 +106,9 @@ public:
 	TMap<FString, FString> GetStringMapVariable(const FString& Name, const TMap<FString, FString>& DefaultValue) const override;
 	FString GetFileVariablePath(const FString& Name) const override;
 	TArray<TMap<FString, FString>> GetVariants() override;
+
+protected:
+	FString GetAllInboxMessagesJson() override { return {}; }
+	FString GetUnreadInboxMessagesJson() override { return {}; }
+	FString GetInboxMessageJsonForId(const FString& MessageId) override { return {}; }
 };

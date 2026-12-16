@@ -22,6 +22,7 @@ enum class EMainMenuTab : uint8
 	Events,
 	Privacy,
 	PE,
+	AppInbox, // keep new tabs at the end: the order matches the TabSwitcher pages in WBP_MainMenuView
 };
 
 /**

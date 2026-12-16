@@ -39,6 +39,10 @@ public:
   void HandlePushNotificationTapped(const FCleverTapProperties &Extras);
   bool HandleUrl(FString Url, ECleverTapChannel Channel);
   void SetPushToken(const TArray<uint8> &Token);
+  void HandleInboxInitialized(bool bSuccess);
+  void HandleInboxItemClicked(const FString &MessageJson, int32 ContentPageIndex,
+                              int32 ButtonIndex);
+  static bool IsValidInstance(const UIOSCleverTapInstance *Instance);
   bool ShouldShowInAppNotification(const FCleverTapProperties &Extras) const;
 
   // <UCleverTapInstance>
@@ -130,6 +134,24 @@ public:
 	FString GetFileVariablePath(const FString& Name) const override;
 	TArray<TMap<FString, FString>> GetVariants() override;
 
+	void InitializeInbox() override;
+	void FetchInbox() override;
+	void ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig) override;
+	void DismissAppInbox() override;
+	int32 GetInboxMessageCount() override;
+	int32 GetInboxMessageUnreadCount() override;
+	void DeleteInboxMessageForID(const FString& MessageId) override;
+	void DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds) override;
+	void MarkReadInboxMessageForID(const FString& MessageId) override;
+	void MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds) override;
+	void RecordInboxNotificationViewedEventForID(const FString& MessageId) override;
+	void RecordInboxNotificationClickedEventForID(const FString& MessageId) override;
+
+protected:
+	FString GetAllInboxMessagesJson() override;
+	FString GetUnreadInboxMessagesJson() override;
+	FString GetInboxMessageJsonForId(const FString& MessageId) override;
+
 private:
   bool IsRegisteredForPushNotificationClicked() const;
   void SetIsRegisteredForPushNotificationClicked();
@@ -153,4 +175,5 @@ private:
   static TArray<UIOSCleverTapInstance *> AllInstances;
   NSMutableDictionary<NSString*, CTVar*>* Variables;
   TAtomic<bool> bVariablesChangedRegistered{false};
+  bool bInboxUpdatedBlockRegistered = false;
 };

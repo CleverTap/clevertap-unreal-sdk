@@ -5,7 +5,9 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+#include "Async/Async.h"
 #include "CleverTapConfig.h"
+#include "CleverTapInboxParser.h"
 #include "CleverTapInstance.h"
 #include "CleverTapLog.h"
 #include "CleverTapSubsystem.h"
@@ -22,6 +24,7 @@
 #import <CleverTapSDK/CTLocalInApp.h>
 #import <CleverTapSDK/CTVar.h>
 #import <CleverTapSDK/CleverTap+CTVar.h>
+#import <CleverTapSDK/CleverTap+Inbox.h>
 #import <objc/runtime.h>
 #import <UserNotifications/UserNotifications.h>
 
@@ -31,7 +34,7 @@
 // TODO: Not exposed
 @interface CleverTapSDKListener :
 	NSObject <CleverTapInAppNotificationDelegate, CleverTapPushNotificationDelegate,
-		CleverTapURLDelegate /*, CleverTapPushPermissionDelegate*/>
+		CleverTapURLDelegate, CleverTapInboxViewControllerDelegate /*, CleverTapPushPermissionDelegate*/>
 - (instancetype)initWithCppInstance:(UIOSCleverTapInstance*)Instance;
 @end
 
@@ -612,6 +615,147 @@ const CleverTapSDK::IOS::FURLFilterList& GetSharedURLFilterList()
 
 } // namespace
 
+namespace {
+
+// The message JSON with "id" and "isRead" taken from the live message, so they're always current. nil on failure.
+NSDictionary* InboxMessageToDictionary(CleverTapInboxMessage* Message)
+{
+	if (Message == nil || Message.json == nil)
+	{
+		return nil;
+	}
+	NSMutableDictionary* Dict = [Message.json mutableCopy];
+	if (Message.messageId != nil)
+	{
+		Dict[@"id"] = Message.messageId;
+	}
+	Dict[@"isRead"] = @(Message.isRead);
+	return [NSJSONSerialization isValidJSONObject:Dict] ? Dict : nil;
+}
+
+FString JsonObjectToFString(id Object)
+{
+	if (Object == nil || ![NSJSONSerialization isValidJSONObject:Object])
+	{
+		return FString{};
+	}
+	NSError* Error = nil;
+	NSData* Data = [NSJSONSerialization dataWithJSONObject:Object options:0 error:&Error];
+	if (Data == nil || Error != nil)
+	{
+		return FString{};
+	}
+	NSString* String = [[NSString alloc] initWithData:Data encoding:NSUTF8StringEncoding];
+	return String != nil ? FString(String) : FString{};
+}
+
+FString InboxMessageToJsonString(CleverTapInboxMessage* Message)
+{
+	return JsonObjectToFString(InboxMessageToDictionary(Message));
+}
+
+FString InboxMessagesToJsonString(NSArray* Messages)
+{
+	NSMutableArray* Array = [NSMutableArray new];
+	for (id Object in Messages)
+	{
+		if ([Object isKindOfClass:[CleverTapInboxMessage class]])
+		{
+			if (NSDictionary* Dict = InboxMessageToDictionary((CleverTapInboxMessage*)Object))
+			{
+				[Array addObject:Dict];
+			}
+		}
+	}
+	return JsonObjectToFString(Array);
+}
+
+// "#RRGGBB" or "#AARRGGBB" (same as Android's Color.parseColor). nil if empty or invalid, so the SDK default is kept.
+UIColor* ColorFromHexString(const FString& Hex)
+{
+	FString Digits = Hex.TrimStartAndEnd();
+	Digits.RemoveFromStart(TEXT("#"));
+	if (Digits.Len() != 6 && Digits.Len() != 8)
+	{
+		if (!Hex.IsEmpty())
+		{
+			UE_LOG(LogCleverTap, Warning, TEXT("App Inbox style: invalid color \"%s\" ignored"), *Hex);
+		}
+		return nil;
+	}
+	for (TCHAR Char : Digits)
+	{
+		if (!FChar::IsHexDigit(Char))
+		{
+			UE_LOG(LogCleverTap, Warning, TEXT("App Inbox style: invalid color \"%s\" ignored"), *Hex);
+			return nil;
+		}
+	}
+	const uint32 Value = FParse::HexNumber(*Digits);
+	const CGFloat Alpha = Digits.Len() == 8 ? ((Value >> 24) & 0xFF) / 255.0 : 1.0;
+	return [UIColor colorWithRed:((Value >> 16) & 0xFF) / 255.0
+						   green:((Value >> 8) & 0xFF) / 255.0
+							blue:(Value & 0xFF) / 255.0
+						   alpha:Alpha];
+}
+
+NSString* NonEmptyNSString(const FString& Value)
+{
+	return Value.IsEmpty() ? nil : Value.GetNSString();
+}
+
+CleverTapInboxStyleConfig* ToInboxStyleConfig(const FCleverTapInboxStyleConfig& Config)
+{
+	CleverTapInboxStyleConfig* Result = [CleverTapInboxStyleConfig new];
+	Result.title = NonEmptyNSString(Config.Title);
+	Result.navigationBarTintColor = ColorFromHexString(Config.NavBarColor);
+	Result.navigationTintColor = ColorFromHexString(Config.NavBarTitleColor);
+	Result.backgroundColor = ColorFromHexString(Config.BackgroundColor);
+	Result.firstTabTitle = NonEmptyNSString(Config.FirstTabTitle);
+	Result.tabSelectedTextColor = ColorFromHexString(Config.SelectedTabColor);
+	Result.tabUnSelectedTextColor = ColorFromHexString(Config.UnselectedTabColor);
+	Result.tabSelectedBgColor = ColorFromHexString(Config.SelectedTabIndicatorColor);
+	Result.noMessageViewText = NonEmptyNSString(Config.NoMessageText);
+	Result.noMessageViewTextColor = ColorFromHexString(Config.NoMessageTextColor);
+	if (Config.Tabs.Num() > 0)
+	{
+		NSMutableArray* Tabs = [NSMutableArray new];
+		for (const FString& Tab : Config.Tabs)
+		{
+			if (!Tab.IsEmpty())
+			{
+				[Tabs addObject:Tab.GetNSString()];
+			}
+		}
+		Result.messageTags = Tabs;
+	}
+	// BackButtonColor and TabBackgroundColor are Android-only (no iOS equivalent).
+	return Result;
+}
+
+NSArray<NSString*>* ToNSStringArray(const TArray<FString>& Values)
+{
+	NSMutableArray<NSString*>* Result = [NSMutableArray arrayWithCapacity:Values.Num()];
+	for (const FString& Value : Values)
+	{
+		[Result addObject:Value.GetNSString()];
+	}
+	return Result;
+}
+
+// The view controller currently on top, so the inbox shows above anything else already presented.
+UIViewController* TopViewController()
+{
+	UIViewController* Top = [IOSAppDelegate GetDelegate].IOSController;
+	while (Top != nil && Top.presentedViewController != nil && !Top.presentedViewController.isBeingDismissed)
+	{
+		Top = Top.presentedViewController;
+	}
+	return Top;
+}
+
+} // namespace
+
 @implementation CleverTapSDKListener
 {
 	UIOSCleverTapInstance* CppInstance;
@@ -688,6 +832,32 @@ const CleverTapSDK::IOS::FURLFilterList& GetSharedURLFilterList()
 {
 	AsyncTask(ENamedThreads::GameThread, [Extras = ConvertFromNSDictionary(CustomExtras), Inst = CppInstance]() {
 		Inst->HandleInAppNotificationButtonClicked(Extras);
+	});
+}
+
+// CleverTapInboxViewControllerDelegate (native App Inbox screen)
+
+- (void)messageDidSelect:(CleverTapInboxMessage*)Message atIndex:(int)Index withButtonIndex:(int)ButtonIndex
+{
+	const FString MessageJson = InboxMessageToJsonString(Message);
+	const int32 ContentPageIndex = Index;
+	const int32 Button = ButtonIndex;
+	AsyncTask(ENamedThreads::GameThread, [MessageJson, ContentPageIndex, Button, Inst = CppInstance]() {
+		if (UIOSCleverTapInstance::IsValidInstance(Inst))
+		{
+			Inst->HandleInboxItemClicked(MessageJson, ContentPageIndex, Button);
+		}
+	});
+}
+
+- (void)messageButtonTappedWithCustomExtras:(NSDictionary*)CustomExtras
+{
+	FCleverTapProperties Extras = ConvertFromNSDictionary(CustomExtras ?: @{});
+	AsyncTask(ENamedThreads::GameThread, [Extras = MoveTemp(Extras), Inst = CppInstance]() {
+		if (UIOSCleverTapInstance::IsValidInstance(Inst))
+		{
+			Inst->OnInboxButtonClicked.Broadcast(Extras);
+		}
 	});
 }
 
@@ -1570,4 +1740,189 @@ TArray<TMap<FString, FString>> UIOSCleverTapInstance::GetVariants()
 		Result.Add(Entry);
 	}
 	return Result;
+}
+
+//==================================================================================================
+// App Inbox
+
+bool UIOSCleverTapInstance::IsValidInstance(const UIOSCleverTapInstance* Instance)
+{
+	check(IsInGameThread());
+	return Instance != nullptr && AllInstances.Contains(Instance);
+}
+
+void UIOSCleverTapInstance::InitializeInbox()
+{
+	check(NativeInstance != nil);
+	UIOSCleverTapInstance* Inst = this;
+	[NativeInstance initializeInboxWithCallback:^(BOOL bSuccess) {
+		const bool bOk = bSuccess ? true : false;
+		AsyncTask(ENamedThreads::GameThread, [Inst, bOk]() {
+			if (IsValidInstance(Inst))
+			{
+				Inst->HandleInboxInitialized(bOk);
+			}
+		});
+	}];
+}
+
+void UIOSCleverTapInstance::HandleInboxInitialized(bool bSuccess)
+{
+	if (!bSuccess)
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("InitializeInbox: the App Inbox couldn't be initialized"));
+		return;
+	}
+	// registerInboxUpdatedBlock adds a block each time it's called, so register once.
+	if (!bInboxUpdatedBlockRegistered)
+	{
+		bInboxUpdatedBlockRegistered = true;
+		UIOSCleverTapInstance* Inst = this;
+		[NativeInstance registerInboxUpdatedBlock:^{
+			AsyncTask(ENamedThreads::GameThread, [Inst]() {
+				if (IsValidInstance(Inst))
+				{
+					Inst->OnInboxMessagesUpdated.Broadcast();
+				}
+			});
+		}];
+	}
+	OnInboxInitialized.Broadcast();
+}
+
+void UIOSCleverTapInstance::HandleInboxItemClicked(const FString& MessageJson, int32 ContentPageIndex, int32 ButtonIndex)
+{
+	BroadcastInboxItemClicked(MessageJson, ContentPageIndex, ButtonIndex);
+}
+
+void UIOSCleverTapInstance::FetchInbox()
+{
+	check(NativeInstance != nil);
+	UIOSCleverTapInstance* Inst = this;
+	[NativeInstance fetchInboxWithCallback:^(BOOL bSuccess) {
+		const bool bOk = bSuccess ? true : false;
+		AsyncTask(ENamedThreads::GameThread, [Inst, bOk]() {
+			if (IsValidInstance(Inst))
+			{
+				Inst->OnInboxFetched.Broadcast(bOk);
+			}
+		});
+	}];
+}
+
+void UIOSCleverTapInstance::ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig)
+{
+	check(NativeInstance != nil);
+	CleverTapInboxStyleConfig* Config = ToInboxStyleConfig(StyleConfig);
+	CleverTap* Native = NativeInstance;
+	CleverTapSDKListener* Delegate = SDKListener;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		CleverTapInboxViewController* InboxController = [Native newInboxViewControllerWithConfig:Config
+																					andDelegate:Delegate];
+		if (InboxController == nil)
+		{
+			UE_LOG(LogCleverTap, Warning, TEXT("ShowAppInbox: the inbox isn't ready; call InitializeInbox() first"));
+			return;
+		}
+		UIViewController* Presenter = TopViewController();
+		if (Presenter == nil)
+		{
+			UE_LOG(LogCleverTap, Warning, TEXT("ShowAppInbox: no view controller to present from"));
+			return;
+		}
+		UINavigationController* Navigation = [[UINavigationController alloc] initWithRootViewController:InboxController];
+		[Presenter presentViewController:Navigation animated:YES completion:nil];
+	});
+}
+
+void UIOSCleverTapInstance::DismissAppInbox()
+{
+	check(NativeInstance != nil);
+	CleverTap* Native = NativeInstance;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[Native dismissAppInbox];
+	});
+}
+
+int32 UIOSCleverTapInstance::GetInboxMessageCount()
+{
+	check(NativeInstance != nil);
+	return static_cast<int32>(FMath::Max<NSInteger>([NativeInstance getInboxMessageCount], 0));
+}
+
+int32 UIOSCleverTapInstance::GetInboxMessageUnreadCount()
+{
+	check(NativeInstance != nil);
+	return static_cast<int32>(FMath::Max<NSInteger>([NativeInstance getInboxMessageUnreadCount], 0));
+}
+
+FString UIOSCleverTapInstance::GetAllInboxMessagesJson()
+{
+	check(NativeInstance != nil);
+	return InboxMessagesToJsonString([NativeInstance getAllInboxMessages]);
+}
+
+FString UIOSCleverTapInstance::GetUnreadInboxMessagesJson()
+{
+	check(NativeInstance != nil);
+	return InboxMessagesToJsonString([NativeInstance getUnreadInboxMessages]);
+}
+
+FString UIOSCleverTapInstance::GetInboxMessageJsonForId(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	return InboxMessageToJsonString([NativeInstance getInboxMessageForId:MessageId.GetNSString()]);
+}
+
+void UIOSCleverTapInstance::DeleteInboxMessageForID(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	[NativeInstance deleteInboxMessageForID:MessageId.GetNSString()];
+}
+
+void UIOSCleverTapInstance::DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	check(NativeInstance != nil);
+	[NativeInstance deleteInboxMessagesForIDs:ToNSStringArray(MessageIds)];
+}
+
+void UIOSCleverTapInstance::MarkReadInboxMessageForID(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	[NativeInstance markReadInboxMessageForID:MessageId.GetNSString()];
+}
+
+void UIOSCleverTapInstance::MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	check(NativeInstance != nil);
+	[NativeInstance markReadInboxMessagesForIDs:ToNSStringArray(MessageIds)];
+}
+
+// Same guard as Android: only record events for a message that exists (unknown or deleted IDs are skipped).
+static bool InboxMessageExists(CleverTap* NativeInstance, const FString& MessageId, const TCHAR* EventName)
+{
+	if (!MessageId.IsEmpty() && [NativeInstance getInboxMessageForId:MessageId.GetNSString()] != nil)
+	{
+		return true;
+	}
+	UE_LOG(LogCleverTap, Warning, TEXT("Inbox message not found, %s event not recorded: %s"), EventName, *MessageId);
+	return false;
+}
+
+void UIOSCleverTapInstance::RecordInboxNotificationViewedEventForID(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	if (InboxMessageExists(NativeInstance, MessageId, TEXT("viewed")))
+	{
+		[NativeInstance recordInboxNotificationViewedEventForID:MessageId.GetNSString()];
+	}
+}
+
+void UIOSCleverTapInstance::RecordInboxNotificationClickedEventForID(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	if (InboxMessageExists(NativeInstance, MessageId, TEXT("clicked")))
+	{
+		[NativeInstance recordInboxNotificationClickedEventForID:MessageId.GetNSString()];
+	}
 }
