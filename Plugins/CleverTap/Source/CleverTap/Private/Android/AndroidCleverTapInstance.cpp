@@ -464,6 +464,47 @@ void UAndroidCleverTapInstance::SuspendInAppNotifications()
 	JNI::SuspendInAppNotifications(JNI::GetJNIEnv(), JavaCleverTapInstance);
 }
 
+void UAndroidCleverTapInstance::FetchInApps(TUniqueFunction<void(bool)> OnResult)
+{
+	check(IsInGameThread());
+	const int64 RequestId = ++NextInAppsFetchId;
+	PendingInAppsFetched.Add(RequestId, MoveTemp(OnResult));
+	UE_LOG(LogCleverTap, Log, TEXT("FetchInApps() request %lld"), RequestId);
+	if (!JNI::FetchInApps(JNI::GetJNIEnv(), JavaCleverTapInstance, reinterpret_cast<jlong>(this), RequestId))
+	{
+		// The call never reached the SDK, so no answer will come: report failure.
+		BroadcastOnInAppsFetched(reinterpret_cast<jlong>(this), RequestId, false);
+	}
+}
+
+void UAndroidCleverTapInstance::ClearInAppResources(bool bExpiredOnly)
+{
+	UE_LOG(LogCleverTap, Log, TEXT("ClearInAppResources(%s)"), bExpiredOnly ? TEXT("expired only") : TEXT("all"));
+	JNI::ClearInAppResources(JNI::GetJNIEnv(), JavaCleverTapInstance, bExpiredOnly);
+}
+
+void UAndroidCleverTapInstance::BroadcastOnInAppsFetched(jlong NativeInstancePtr, int64 RequestId, bool bSuccess)
+{
+	AsyncTask(ENamedThreads::GameThread, [NativeInstancePtr, RequestId, bSuccess]() {
+		if (auto* Inst = CheckedInstancePtr(NativeInstancePtr))
+		{
+			TUniqueFunction<void(bool)> Callback;
+			if (Inst->PendingInAppsFetched.RemoveAndCopyValue(RequestId, Callback) && Callback)
+			{
+				UE_LOG(LogCleverTap, Log, TEXT("FetchInApps() request %lld: %s"), RequestId,
+					bSuccess ? TEXT("success") : TEXT("failed"));
+				Callback(bSuccess);
+			}
+		}
+	});
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_clevertap_android_unreal_UECleverTapBridge_nativeOnInAppsFetched(
+	JNIEnv* Env, jclass Class, jlong NativeInstancePtr, jlong RequestId, jboolean bSuccess)
+{
+	UAndroidCleverTapInstance::BroadcastOnInAppsFetched(NativeInstancePtr, RequestId, bSuccess == JNI_TRUE);
+}
+
 void UAndroidCleverTapInstance::Unmute()
 {
 	UE_LOG(LogCleverTap, Log, TEXT("Unmute()"));

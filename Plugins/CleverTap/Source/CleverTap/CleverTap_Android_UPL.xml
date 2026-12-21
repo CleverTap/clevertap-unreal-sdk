@@ -635,6 +635,7 @@
 			-keep interface com.clevertap.android.sdk.InboxMessageButtonListener{*;}
 			-keep interface com.clevertap.android.sdk.InboxMessageListener{*;}
 			-keep interface com.clevertap.android.sdk.FetchInboxCallback{*;}
+			-keep interface com.clevertap.android.sdk.inapp.callbacks.FetchInAppsCallback{*;}
 		</insert>
 
 		<if condition="UsePublishedCleverTapSDK">

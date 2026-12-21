@@ -23,6 +23,8 @@ class CLEVERTAP_API UAndroidCleverTapInstance : public UCleverTapInstance
 	jobject JavaCleverTapInstance;
 	bool bEnableOnPushNotificationClicked = false;
 	TOptional<FCleverTapProperties> BufferedPushNotificationPayload;
+	TMap<int64, TUniqueFunction<void(bool)>> PendingInAppsFetched; // FetchInApps() callbacks by request ID
+	int64 NextInAppsFetchId = 0;
 	TUniqueFunction<bool(const FCleverTapProperties&)> InAppNotificationFilter = [](const FCleverTapProperties&) {
 		return true;
 	};
@@ -110,6 +112,9 @@ public:
 	void DiscardInAppNotifications() override;
 	void ResumeInAppNotifications() override;
 	void SuspendInAppNotifications() override;
+	void FetchInApps(TUniqueFunction<void(bool)> OnResult) override;
+	void ClearInAppResources(bool bExpiredOnly) override;
+	static void BroadcastOnInAppsFetched(jlong NativeInstancePtr, int64 RequestId, bool bSuccess);
 
 	void Unmute() override;
 	void DismissPipInApp() override;

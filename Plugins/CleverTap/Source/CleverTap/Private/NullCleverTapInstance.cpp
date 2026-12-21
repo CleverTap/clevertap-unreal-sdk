@@ -171,6 +171,23 @@ void UNullCleverTapInstance::DiscardInAppNotifications() {}
 void UNullCleverTapInstance::ResumeInAppNotifications() {}
 void UNullCleverTapInstance::SuspendInAppNotifications() {}
 
+void UNullCleverTapInstance::FetchInApps(TUniqueFunction<void(bool)> OnResult)
+{
+	// No in-apps in the Editor; report failure later on the game thread so callers aren't left waiting.
+	UE_LOG(LogCleverTap, Log, TEXT("FetchInApps is not supported on this platform"));
+	AsyncTask(ENamedThreads::GameThread, [OnResult = MoveTemp(OnResult)]() {
+		if (OnResult)
+		{
+			OnResult(false);
+		}
+	});
+}
+
+void UNullCleverTapInstance::ClearInAppResources(bool bExpiredOnly)
+{
+	CleverTapSDK::Ignore(bExpiredOnly);
+}
+
 void UNullCleverTapInstance::Unmute() {}
 void UNullCleverTapInstance::DismissPipInApp() {}
 void UNullCleverTapInstance::RecordDisplayUnitClickedEventForID(const FString& UnitID)

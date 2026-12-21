@@ -1908,3 +1908,44 @@ void UIOSCleverTapInstance::RecordInboxNotificationClickedEventForID(const FStri
 		[NativeInstance recordInboxNotificationClickedEventForID:MessageId.GetNSString()];
 	}
 }
+
+//==================================================================================================
+// In-app fetch / resources
+
+void UIOSCleverTapInstance::FetchInApps(TUniqueFunction<void(bool)> OnResult)
+{
+	check(NativeInstance != nil);
+	check(IsInGameThread());
+	UE_LOG(LogCleverTap, Log, TEXT("FetchInApps()"));
+	// The SDK keeps only one fetch block: a second fetchInApps: replaces the first block, which then never runs.
+	// So callbacks wait here, and whichever block the SDK runs answers all of them.
+	PendingInAppsFetched.Add(MoveTemp(OnResult));
+	UIOSCleverTapInstance* Self = this;
+	[NativeInstance fetchInApps:^(BOOL bSuccess) {
+		const bool bOk = bSuccess ? true : false;
+		AsyncTask(ENamedThreads::GameThread, [Self, bOk]() {
+			if (!UIOSCleverTapInstance::IsValidInstance(Self))
+			{
+				return;
+			}
+			TArray<TUniqueFunction<void(bool)>> Answered = MoveTemp(Self->PendingInAppsFetched);
+			Self->PendingInAppsFetched.Reset();
+			UE_LOG(LogCleverTap, Log, TEXT("FetchInApps(): %s (%d waiting)"), bOk ? TEXT("success") : TEXT("failed"),
+				Answered.Num());
+			for (TUniqueFunction<void(bool)>& Callback : Answered)
+			{
+				if (Callback)
+				{
+					Callback(bOk);
+				}
+			}
+		});
+	}];
+}
+
+void UIOSCleverTapInstance::ClearInAppResources(bool bExpiredOnly)
+{
+	check(NativeInstance != nil);
+	UE_LOG(LogCleverTap, Log, TEXT("ClearInAppResources(%s)"), bExpiredOnly ? TEXT("expired only") : TEXT("all"));
+	[NativeInstance clearInAppResources:bExpiredOnly ? YES : NO];
+}

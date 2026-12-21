@@ -35,6 +35,8 @@ void SetInAppNotificationButtonListener(JNIEnv* Env, jobject CleverTapInstance, 
 void DiscardInAppNotifications(JNIEnv* Env, jobject CleverTapInstance);
 void ResumeInAppNotifications(JNIEnv* Env, jobject CleverTapInstance);
 void SuspendInAppNotifications(JNIEnv* Env, jobject CleverTapInstance);
+bool FetchInApps(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr, jlong RequestId);
+void ClearInAppResources(JNIEnv* Env, jobject CleverTapInstance, bool bExpiredOnly);
 
 FString GetCleverTapID(JNIEnv* Env, jobject CleverTapInstance);
 

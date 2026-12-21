@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider;
 import android.os.Build;
 import com.clevertap.android.sdk.CleverTapAPI;
 import com.clevertap.android.sdk.inapp.CTLocalInApp;
+import com.clevertap.android.sdk.inapp.callbacks.FetchInAppsCallback;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -457,6 +458,46 @@ public class UECleverTapBridge {
 
     // These are implemented on the C++ side
     private static native void nativeOnVariablesFetched(long nativeInstancePtr, boolean success);
+
+    // In-app fetch. The SDK keeps only one FetchInAppsCallback, so a second fetchInApps() started before the first
+    // one answers would replace the first callback and it would never fire. Every request waits here instead, and
+    // the SDK's answer is passed to all of them.
+    private static final Object sFetchInAppsLock = new Object();
+    private static final ArrayList<long[]> sPendingFetchInApps = new ArrayList<>(); // {nativeInstancePtr, requestId}
+
+    // Returns false if the fetch could not be started (the caller then reports failure itself).
+    // Note: the SDK never clears this callback, so it may run again for later batches; with nothing waiting it does
+    // nothing.
+    public static boolean fetchInApps(CleverTapAPI ct, long nativeInstancePtr, long requestId) {
+        final long[] request = new long[] { nativeInstancePtr, requestId };
+        synchronized (sFetchInAppsLock) {
+            sPendingFetchInApps.add(request);
+        }
+        try {
+            ct.fetchInApps(new FetchInAppsCallback() {
+                @Override
+                public void onInAppsFetched(boolean success) {
+                    ArrayList<long[]> answered;
+                    synchronized (sFetchInAppsLock) {
+                        answered = new ArrayList<>(sPendingFetchInApps);
+                        sPendingFetchInApps.clear();
+                    }
+                    for (long[] waiting : answered) {
+                        nativeOnInAppsFetched(waiting[0], waiting[1], success);
+                    }
+                }
+            });
+            return true;
+        } catch (Throwable t) {
+            synchronized (sFetchInAppsLock) {
+                sPendingFetchInApps.remove(request);
+            }
+            android.util.Log.e("CleverTap_UE", "fetchInApps failed", t);
+            return false;
+        }
+    }
+
+    private static native void nativeOnInAppsFetched(long nativeInstancePtr, long requestId, boolean success);
     private static native void nativeOnVariablesChanged(long nativeInstancePtr);
 
 }

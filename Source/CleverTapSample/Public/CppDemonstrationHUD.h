@@ -79,6 +79,14 @@ private:
 	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
 	static void CallGetActiveNotificationCount();
 
+	/** QA: fetches the latest in-app campaigns now and shows whether it worked. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
+	static void CallFetchInApps();
+
+	/** QA: deletes all downloaded in-app images and files (they are downloaded again when needed). */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
+	static void CallClearInAppResources();
+
 	/** App Inbox "Initialize" button (Unity CTExample AppInbox.cs). The toast "On CleverTap Inbox Initialize" confirms it. */
 	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
 	static void CallInitializeInbox();

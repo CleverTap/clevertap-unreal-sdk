@@ -59,6 +59,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnVariablesChanged);
  */
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnActiveNotificationCount, int32, Count);
 
+/**
+ * Receives the result of FetchInApps(): true if the in-apps were fetched.
+ */
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnInAppsFetched, bool, bSuccess);
+
 /** Fired when the App Inbox is ready after InitializeInbox(). */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInboxInitialized);
 
@@ -693,6 +698,31 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
 	virtual void SuspendInAppNotifications() PURE_VIRTUAL(UCleverTapInstance::SuspendInAppNotifications, ;);
+
+	/**
+	 * Fetches the latest client-side in-app campaigns from CleverTap now, instead of waiting for the next app launch
+	 * or event. OnResult gets true if the fetch succeeded, later, on the game thread. Calls made before the first one
+	 * answers all get the same result. While the SDK is offline the result waits until it is back online.
+	 * Android and iOS only: always false in the Editor.
+	 */
+	virtual void FetchInApps(TUniqueFunction<void(bool)> OnResult) PURE_VIRTUAL(UCleverTapInstance::FetchInApps, ;);
+
+	/**
+	 * Blueprint version of FetchInApps(): the result is passed to the OnResult event.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
+	void FetchInApps(const FOnInAppsFetched& OnResult)
+	{
+		FetchInApps([OnResult](bool bSuccess) { OnResult.ExecuteIfBound(bSuccess); });
+	}
+
+	/**
+	 * Deletes the images and other files that CleverTap downloaded for in-app messages.
+	 * bExpiredOnly: true deletes only files of in-apps that have expired; false deletes all of them (they are
+	 * downloaded again when needed). Android and iOS only: no-op in the Editor.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
+	virtual void ClearInAppResources(bool bExpiredOnly) PURE_VIRTUAL(UCleverTapInstance::ClearInAppResources, ;);
 
 	/**
 	 * Resumes event recording and network traffic after the SDK has been muted.

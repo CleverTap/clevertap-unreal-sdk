@@ -65,6 +65,8 @@ public:
 	void DiscardInAppNotifications() override;
 	void ResumeInAppNotifications() override;
 	void SuspendInAppNotifications() override;
+	void FetchInApps(TUniqueFunction<void(bool)> OnResult) override;
+	void ClearInAppResources(bool bExpiredOnly) override;
 
 	void Unmute() override;
 	void DismissPipInApp() override;

@@ -94,6 +94,8 @@ public:
   void DiscardInAppNotifications() override;
   void ResumeInAppNotifications() override;
   void SuspendInAppNotifications() override;
+  void FetchInApps(TUniqueFunction<void(bool)> OnResult) override;
+  void ClearInAppResources(bool bExpiredOnly) override;
 
   void Unmute() override;
   void DismissPipInApp() override;
@@ -175,5 +177,7 @@ private:
   static TArray<UIOSCleverTapInstance *> AllInstances;
   NSMutableDictionary<NSString*, CTVar*>* Variables;
   TAtomic<bool> bVariablesChangedRegistered{false};
+  // FetchInApps() callbacks waiting for the SDK (game thread only). The SDK keeps one block, so all are answered together.
+  TArray<TUniqueFunction<void(bool)>> PendingInAppsFetched;
   bool bInboxUpdatedBlockRegistered = false;
 };

@@ -612,6 +612,22 @@ void ACppDemonstrationHUD::HandleInboxButtonClicked(const FCleverTapProperties& 
 	ShowQAMessage(TEXT("Inbox button clicked: ") + ToDebugString(CustomExtras));
 }
 
+void ACppDemonstrationHUD::CallFetchInApps() // static
+{
+	UE_LOG(LogCleverTapSample, Display, TEXT("[InApps] FetchInApps called"));
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().FetchInApps([](bool bSuccess) {
+		UE_LOG(LogCleverTapSample, Display, TEXT("[InApps] FetchInApps: %s"), bSuccess ? TEXT("success") : TEXT("failed"));
+		ShowQAMessage(FString::Printf(TEXT("In-apps fetched: %s"), bSuccess ? TEXT("success") : TEXT("failed")));
+	});
+}
+
+void ACppDemonstrationHUD::CallClearInAppResources() // static
+{
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().ClearInAppResources(false);
+	UE_LOG(LogCleverTapSample, Display, TEXT("[InApps] ClearInAppResources(all) called"));
+	ShowQAMessage(TEXT("In-app files cleared"));
+}
+
 void ACppDemonstrationHUD::LocalizeAndroidNotificationChannels()
 {
 	// Localize the names and descriptions of the android notification channels & groups

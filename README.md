@@ -614,6 +614,34 @@ Refresh your UI right after marking read or deleting (on Android these calls als
 > On Android the native inbox screen needs the `com.google.android.material` library. The plugin adds it to your
 > Gradle build automatically.
 
+### Fetch In-Apps and Clear In-App Resources
+In-app campaigns are normally fetched when the app starts and when events are recorded. To fetch the latest ones right
+away, for example when the player reaches a screen where you want new offers to show, call `FetchInApps()`. The result
+arrives later on the game thread:
+
+```c++
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.FetchInApps([](bool bSuccess)
+{
+	UE_LOG(LogTemp, Log, TEXT("In-apps fetched: %s"), bSuccess ? TEXT("yes") : TEXT("no"));
+});
+```
+
+CleverTap stores the images and other files that in-app messages use. To free that space, call
+`ClearInAppResources(bExpiredOnly)`: `true` deletes only the files of in-apps that have expired, `false` deletes all of
+them (they are downloaded again when needed).
+
+```c++
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.ClearInAppResources(true); // only files of expired in-apps
+```
+
+Both are available in Blueprint under `CleverTap|InApp` (`FetchInApps` has an `OnResult` event pin). They work on Android
+and iOS; in the Editor `FetchInApps()` reports `false` and `ClearInAppResources()` does nothing.
+
+If you call `FetchInApps()` again before the first one answers, both get the same result. While the SDK is offline
+(`SetOffline(true)` or `PauseSDK()`), the result comes once it is back online.
+
 ## Gaming Performance — PauseSDK / ResumeSDK
 
 During latency-sensitive gameplay sequences (boss fights, loading screens, cutscenes), use `PauseSDK()` to stop CleverTap from uploading events. Events are still recorded locally while paused and will be uploaded when `ResumeSDK()` is called — no data is lost.

@@ -1686,4 +1686,32 @@ void PushInboxNotificationClickedEvent(JNIEnv* Env, jobject CleverTapInstance, c
 	RecordInboxNotificationEvent(Env, CleverTapInstance, MessageId, true);
 }
 
+//
+// In-app fetch / resources
+//
+
+bool FetchInApps(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr, jlong RequestId)
+{
+	static jclass BridgeClass = GetBridgeClass(Env);
+	static jmethodID Method = GetStaticMethodID(Env, BridgeClass, "fetchInApps",
+		"(Lcom/clevertap/android/sdk/CleverTapAPI;JJ)Z");
+	if (!Env || !CleverTapInstance || !Method)
+	{
+		return false;
+	}
+	const jboolean bStarted = Env->CallStaticBooleanMethod(BridgeClass, Method, CleverTapInstance, NativeInstancePtr, RequestId);
+	return !HandleException(Env, TEXT("UECleverTapBridge.fetchInApps()")) && bStarted == JNI_TRUE;
+}
+
+void ClearInAppResources(JNIEnv* Env, jobject CleverTapInstance, bool bExpiredOnly)
+{
+	static jmethodID Method = GetMethodID(Env, GetCleverTapAPIClass(Env), "clearInAppResources", "(Z)V");
+	if (!Env || !CleverTapInstance || !Method)
+	{
+		return;
+	}
+	Env->CallVoidMethod(CleverTapInstance, Method, bExpiredOnly ? JNI_TRUE : JNI_FALSE);
+	HandleException(Env, TEXT("clearInAppResources()"));
+}
+
 }}} // namespace CleverTapSDK::Android::JNI
