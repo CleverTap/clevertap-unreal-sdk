@@ -83,7 +83,7 @@ void EnableIntentNotifications(JNIEnv* Env);
 // App Inbox
 void RegisterInboxListeners(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr);
 void InitializeInbox(JNIEnv* Env, jobject CleverTapInstance);
-void FetchInbox(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr);
+bool FetchInbox(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr);
 void ShowAppInbox(JNIEnv* Env, jobject CleverTapInstance, const FString& StyleConfigJson);
 void DismissAppInbox(JNIEnv* Env, jobject CleverTapInstance);
 int32 GetInboxMessageCount(JNIEnv* Env, jobject CleverTapInstance);

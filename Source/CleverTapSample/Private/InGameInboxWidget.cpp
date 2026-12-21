@@ -100,7 +100,7 @@ FString TimeAgo(int64 UnixSeconds)
 	{
 		return FString::Printf(TEXT("%d days ago"), FMath::FloorToInt(Age.GetTotalDays()));
 	}
-	return Delivered.ToString(TEXT("%b %d, %Y")); // e.g. Apr 18, 2025
+	return Delivered.ToFormattedString(TEXT("%b %d, %Y")); // e.g. Apr 18, 2025
 }
 
 void ShowToast(const FString& Message)
@@ -296,6 +296,10 @@ TSharedRef<SWidget> UInGameInboxWidget::RebuildWidget()
 		PadSlot(CloseSlot, 0.f, 12.f, 0.f, 0.f);
 
 		ApplyStyle();
+
+		// The buttons built above live as long as the widget; Refresh() only clears the card targets.
+		PermanentTargets = MoveTemp(Targets);
+		Targets.Reset();
 	}
 	return Super::RebuildWidget();
 }

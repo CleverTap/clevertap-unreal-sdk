@@ -163,6 +163,10 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> Targets;
 
+	/** Keeps the click targets of the fixed buttons (Close, Messages, Unread, detail Close) alive. Refresh never clears it. */
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> PermanentTargets;
+
 	/** Keeps image download targets alive until their download ends, even across refreshes. */
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> ImageTargets;

@@ -624,7 +624,7 @@ NSDictionary* InboxMessageToDictionary(CleverTapInboxMessage* Message)
 	{
 		return nil;
 	}
-	NSMutableDictionary* Dict = [Message.json mutableCopy];
+	NSMutableDictionary* Dict = [[Message.json mutableCopy] autorelease]; // this file is not ARC
 	if (Message.messageId != nil)
 	{
 		Dict[@"id"] = Message.messageId;
@@ -645,7 +645,7 @@ FString JsonObjectToFString(id Object)
 	{
 		return FString{};
 	}
-	NSString* String = [[NSString alloc] initWithData:Data encoding:NSUTF8StringEncoding];
+	NSString* String = [[[NSString alloc] initWithData:Data encoding:NSUTF8StringEncoding] autorelease];
 	return String != nil ? FString(String) : FString{};
 }
 
@@ -656,7 +656,7 @@ FString InboxMessageToJsonString(CleverTapInboxMessage* Message)
 
 FString InboxMessagesToJsonString(NSArray* Messages)
 {
-	NSMutableArray* Array = [NSMutableArray new];
+	NSMutableArray* Array = [NSMutableArray array];
 	for (id Object in Messages)
 	{
 		if ([Object isKindOfClass:[CleverTapInboxMessage class]])
@@ -688,7 +688,7 @@ NSString* NonEmptyNSString(const FString& Value)
 
 CleverTapInboxStyleConfig* ToInboxStyleConfig(const FCleverTapInboxStyleConfig& Config)
 {
-	CleverTapInboxStyleConfig* Result = [CleverTapInboxStyleConfig new];
+	CleverTapInboxStyleConfig* Result = [[CleverTapInboxStyleConfig new] autorelease];
 	Result.title = NonEmptyNSString(Config.NavBarTitle);
 	Result.navigationBarTintColor = StyleColor(Config.bOverrideNavBarColor, Config.NavBarColor);
 	Result.navigationTintColor = StyleColor(Config.bOverrideNavBarTitleColor, Config.NavBarTitleColor);
@@ -701,7 +701,7 @@ CleverTapInboxStyleConfig* ToInboxStyleConfig(const FCleverTapInboxStyleConfig& 
 	Result.noMessageViewTextColor = StyleColor(Config.bOverrideNoMessageTextColor, Config.NoMessageTextColor);
 	if (Config.Tabs.Num() > 0)
 	{
-		NSMutableArray* Tabs = [NSMutableArray new];
+		NSMutableArray* Tabs = [NSMutableArray array];
 		for (const FString& Tab : Config.Tabs)
 		{
 			if (!Tab.IsEmpty())
@@ -1806,14 +1806,18 @@ void UIOSCleverTapInstance::ShowAppInbox(const FCleverTapInboxStyleConfig& Style
 			UE_LOG(LogCleverTap, Warning, TEXT("ShowAppInbox: the inbox isn't ready; call InitializeInbox() first"));
 			return;
 		}
+		// "new..." returns an owned controller (this file is not ARC): release it on every path.
 		UIViewController* Presenter = TopViewController();
 		if (Presenter == nil)
 		{
 			UE_LOG(LogCleverTap, Warning, TEXT("ShowAppInbox: no view controller to present from"));
+			[InboxController release];
 			return;
 		}
 		UINavigationController* Navigation = [[UINavigationController alloc] initWithRootViewController:InboxController];
+		[InboxController release]; // the navigation controller keeps it
 		[Presenter presentViewController:Navigation animated:YES completion:nil];
+		[Navigation release]; // the presenter keeps it
 	});
 }
 

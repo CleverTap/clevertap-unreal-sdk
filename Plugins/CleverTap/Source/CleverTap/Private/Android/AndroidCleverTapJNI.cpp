@@ -1544,17 +1544,17 @@ void InitializeInbox(JNIEnv* Env, jobject CleverTapInstance)
 	HandleException(Env, TEXT("initializeInbox()"));
 }
 
-void FetchInbox(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr)
+bool FetchInbox(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr)
 {
 	static jclass InboxClass = GetInboxClass(Env);
 	static jmethodID Method = GetStaticMethodID(Env, InboxClass, "fetchInbox",
-		"(Lcom/clevertap/android/sdk/CleverTapAPI;J)V");
-	if (!Method)
+		"(Lcom/clevertap/android/sdk/CleverTapAPI;J)Z");
+	if (!Env || !CleverTapInstance || !Method)
 	{
-		return;
+		return false;
 	}
-	Env->CallStaticVoidMethod(InboxClass, Method, CleverTapInstance, NativeInstancePtr);
-	HandleException(Env, TEXT("UECleverTapInbox.fetchInbox()"));
+	const jboolean bStarted = Env->CallStaticBooleanMethod(InboxClass, Method, CleverTapInstance, NativeInstancePtr);
+	return !HandleException(Env, TEXT("UECleverTapInbox.fetchInbox()")) && bStarted == JNI_TRUE;
 }
 
 void ShowAppInbox(JNIEnv* Env, jobject CleverTapInstance, const FString& StyleConfigJson)

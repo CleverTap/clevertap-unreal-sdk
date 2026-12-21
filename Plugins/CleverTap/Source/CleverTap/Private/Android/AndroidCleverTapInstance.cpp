@@ -765,7 +765,11 @@ void UAndroidCleverTapInstance::InitializeInbox()
 
 void UAndroidCleverTapInstance::FetchInbox()
 {
-	JNI::FetchInbox(JNI::GetJNIEnv(), JavaCleverTapInstance, reinterpret_cast<jlong>(this));
+	if (!JNI::FetchInbox(JNI::GetJNIEnv(), JavaCleverTapInstance, reinterpret_cast<jlong>(this)))
+	{
+		// The fetch never started, so the SDK won't answer: report failure so callers aren't left waiting.
+		BroadcastOnInboxFetched(reinterpret_cast<jlong>(this), false);
+	}
 }
 
 void UAndroidCleverTapInstance::ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig)

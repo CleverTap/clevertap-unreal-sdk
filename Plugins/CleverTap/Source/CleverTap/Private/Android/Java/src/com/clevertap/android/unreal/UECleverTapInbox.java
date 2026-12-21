@@ -30,13 +30,20 @@ public class UECleverTapInbox {
         ct.setCTInboxMessageListener(listener);
     }
 
-    public static void fetchInbox(CleverTapAPI ct, final long nativeInstancePtr) {
-        ct.fetchInbox(new FetchInboxCallback() {
-            @Override
-            public void onInboxFetched(boolean success) {
-                nativeOnInboxFetched(nativeInstancePtr, success);
-            }
-        });
+    // Returns false if the fetch could not be started; the caller then reports OnInboxFetched(false) itself.
+    public static boolean fetchInbox(CleverTapAPI ct, final long nativeInstancePtr) {
+        try {
+            ct.fetchInbox(new FetchInboxCallback() {
+                @Override
+                public void onInboxFetched(boolean success) {
+                    nativeOnInboxFetched(nativeInstancePtr, success);
+                }
+            });
+            return true;
+        } catch (Throwable t) {
+            Log.e(LOG_TAG, "fetchInbox failed", t);
+            return false;
+        }
     }
 
     // styleJson: the keys written by CleverTapSDK::Inbox::StyleConfigToJson (same keys as Unity). Empty = defaults.
