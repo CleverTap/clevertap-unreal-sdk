@@ -308,6 +308,28 @@ bIOSPresentPushNotificationsInForeground=True
 bIOSAutoRequestPushPermission=True
 ```
 
+#### iOS - Choose what happens when a push arrives during the game
+`bIOSPresentPushNotificationsInForeground` sets the default. To change it while the game runs, for example to keep
+pushes from interrupting a match, call `SetForegroundPushMode()` (Blueprint: `CleverTap|Push`):
+
+```cpp
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+
+// During a match: no banner and no sound; the push waits in Notification Center
+CleverTap.SetForegroundPushMode(ECleverTapForegroundPushMode::NotificationCenterOnly);
+
+// Back in the menus: show pushes as a banner, like when the game is in the background
+CleverTap.SetForegroundPushMode(ECleverTapForegroundPushMode::ShowBanner);
+```
+
+| Mode | What happens |
+|------|--------------|
+| `ShowBanner` | Banner, sound and badge. Nothing opens until the player taps it. Default when `bIOSPresentPushNotificationsInForeground=True`. |
+| `OpenImmediately` | No banner. The push is handled as if it was tapped: its deep link opens and a Notification Clicked event is recorded. Default when the setting is `False`. |
+| `NotificationCenterOnly` | No banner, no sound, nothing opens. The player can open the push later from Notification Center. |
+
+The choice lasts until the app is restarted. iOS only; it does nothing on Android and in the Editor.
+
 #### iOS - Optional Engine changes for Push Notifications that launch the App
 On Windows, a patch program equivalent can be installed using winget.
 ```powershell

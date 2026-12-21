@@ -263,6 +263,11 @@ void UAndroidCleverTapInstance::SetApplicationIconBadgeNumber(int32 Number)
 	UE_LOG(LogCleverTap, Log, TEXT("SetApplicationIconBadgeNumber(%d) ignored: iOS only"), Number);
 }
 
+void UAndroidCleverTapInstance::SetForegroundPushMode(ECleverTapForegroundPushMode Mode)
+{
+	UE_LOG(LogCleverTap, Log, TEXT("SetForegroundPushMode(%d) ignored: iOS only"), static_cast<int32>(Mode));
+}
+
 void UAndroidCleverTapInstance::GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult)
 {
 	// NotificationManager answers synchronously; the result is still delivered later on the game thread so callers

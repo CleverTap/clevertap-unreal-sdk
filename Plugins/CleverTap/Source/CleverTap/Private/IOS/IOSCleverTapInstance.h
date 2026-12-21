@@ -26,6 +26,8 @@ public:
   CreateFromNativeInstance(CleverTap *NativeInstance);
 
   static void HandleWillPresentNotification(NSDictionary *UserInfo);
+  // The SetForegroundPushMode choice, or ConfigMode (from bIOSPresentPushNotificationsInForeground) if none was made.
+  static ECleverTapForegroundPushMode GetForegroundPushMode(ECleverTapForegroundPushMode ConfigMode);
   static void HandleDidReceiveNotificationResponse(NSDictionary *UserInfo);
   static void HandleRemoteNotificationToken(NSData *DeviceToken);
 
@@ -112,6 +114,7 @@ public:
   bool LocalizeAndroidNotificationChannelGroup(const FString &GroupID,
                                                const FText &GroupName) override;
   void SetApplicationIconBadgeNumber(int32 Number) override;
+  void SetForegroundPushMode(ECleverTapForegroundPushMode Mode) override;
   void GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult) override;
   // </UCleverTapInstance>
 	

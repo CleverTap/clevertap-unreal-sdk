@@ -97,6 +97,25 @@ enum class ECleverTapPushPermissionStatus : uint8
 };
 
 /**
+ * iOS Only: what happens when a push arrives while the game is open. See UCleverTapInstance::SetForegroundPushMode().
+ */
+UENUM(BlueprintType)
+enum class ECleverTapForegroundPushMode : uint8
+{
+	// No banner. The push is handled as if the player tapped it: its deep link opens and a Notification Clicked event
+	// is recorded. Default when bIOSPresentPushNotificationsInForeground is off.
+	OpenImmediately,
+
+	// Banner, sound and badge, the same as when the game is in the background. Nothing is opened or recorded until
+	// the player taps it. Default when bIOSPresentPushNotificationsInForeground is on.
+	ShowBanner,
+
+	// No banner and no sound, and nothing opens. The push goes to Notification Center, where the player can open it
+	// later. Use this during gameplay.
+	NotificationCenterOnly,
+};
+
+/**
  * A CleverTap channel that a link or notification came from
  */
 enum class ECleverTapChannel : uint8
@@ -614,6 +633,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
 	virtual void SetApplicationIconBadgeNumber(int32 Number)
 		PURE_VIRTUAL(UCleverTapInstance::SetApplicationIconBadgeNumber, ;);
+
+	/**
+	 * iOS Only: Sets what happens when a push arrives while the game is open, for example NotificationCenterOnly
+	 *  during a match and ShowBanner in menus. Overrides bIOSPresentPushNotificationsInForeground until the app is
+	 *  restarted, and applies to every CleverTap instance. No-op on non-iOS platforms.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
+	virtual void SetForegroundPushMode(ECleverTapForegroundPushMode Mode)
+		PURE_VIRTUAL(UCleverTapInstance::SetForegroundPushMode, ;);
 
 	/**
 	 * Gets the number of this app's notifications currently shown in the notification tray (Android) or Notification

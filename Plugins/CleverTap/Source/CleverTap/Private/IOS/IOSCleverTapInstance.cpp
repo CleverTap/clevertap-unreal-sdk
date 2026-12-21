@@ -16,6 +16,8 @@
 #include "IOS/URLFilterList.h"
 #include "Misc/CoreDelegates.h"
 
+#include <atomic>
+
 #import <CleverTapSDK/CleverTap.h>
 #import <CleverTapSDK/CleverTapInAppNotificationDelegate.h>
 #import <CleverTapSDK/CleverTapPushNotificationDelegate.h>
@@ -519,14 +521,13 @@ void EnsurePushNotificationMonitoring()
 	Method OriginalPresentMethod = class_getInstanceMethod(AppDelegateClass, PresentSel);
 	if (OriginalPresentMethod)
 	{
-		UNNotificationPresentationOptions PresentOptions = UNNotificationPresentationOptionNone;
-
+		// What the bIOSPresentPushNotificationsInForeground setting means, used until SetForegroundPushMode is called.
 		const UCleverTapConfig* const DefaultConfig =
 			UCleverTapConfig::StaticClass()->GetDefaultObject<UCleverTapConfig>();
-		if (DefaultConfig && DefaultConfig->bIOSPresentPushNotificationsInForeground)
-		{
-			PresentOptions = UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList;
-		}
+		const ECleverTapForegroundPushMode ConfigMode =
+			(DefaultConfig && DefaultConfig->bIOSPresentPushNotificationsInForeground)
+				? ECleverTapForegroundPushMode::ShowBanner
+				: ECleverTapForegroundPushMode::OpenImmediately;
 
 		const char* OrigMethodArgs = method_getTypeEncoding(OriginalPresentMethod);
 		NSMethodSignature* OrigSig = [NSMethodSignature signatureWithObjCTypes:OrigMethodArgs];
@@ -534,7 +535,24 @@ void EnsurePushNotificationMonitoring()
 
 		id NewPresentBlock = ^(id Obj, UNUserNotificationCenter* Center, UNNotification* Notification,
 			void (^CompletionHandler)(UNNotificationPresentationOptions Options)) {
-		  UIOSCleverTapInstance::HandleWillPresentNotification(Notification.request.content.userInfo);
+		  const ECleverTapForegroundPushMode Mode = UIOSCleverTapInstance::GetForegroundPushMode(ConfigMode);
+		  UNNotificationPresentationOptions PresentOptions = UNNotificationPresentationOptionNone;
+		  switch (Mode)
+		  {
+			  case ECleverTapForegroundPushMode::ShowBanner:
+				  // Shown like a background push; CleverTap handles it when the player taps it.
+				  PresentOptions = UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
+								   UNNotificationPresentationOptionBadge | UNNotificationPresentationOptionSound;
+				  break;
+			  case ECleverTapForegroundPushMode::NotificationCenterOnly:
+				  // No banner or sound and nothing opens; the push waits in Notification Center.
+				  PresentOptions = UNNotificationPresentationOptionList | UNNotificationPresentationOptionBadge;
+				  break;
+			  default:
+				  // Handled at once as if tapped (deep link opens, Notification Clicked is recorded), no banner.
+				  UIOSCleverTapInstance::HandleWillPresentNotification(Notification.request.content.userInfo);
+				  break;
+		  }
 
 		  // Forward onto the original implementation, but make the completion handler a no-op
 		  void (^EmptyHandler)(UNNotificationPresentationOptions Options) =
@@ -954,6 +972,27 @@ UIOSCleverTapInstance::~UIOSCleverTapInstance()
 
 	[SDKListener release];
 	AllInstances.RemoveSingleSwap(this);
+}
+
+// -1 = not set: the bIOSPresentPushNotificationsInForeground setting decides. Written on the game thread, read on the
+// main thread when a push arrives, so it's atomic. Shared by all instances, like the swizzled delegate method.
+static std::atomic<int32> GForegroundPushMode{-1};
+
+ECleverTapForegroundPushMode UIOSCleverTapInstance::GetForegroundPushMode(ECleverTapForegroundPushMode ConfigMode)
+{
+	const int32 Mode = GForegroundPushMode.load();
+	return Mode < 0 ? ConfigMode : static_cast<ECleverTapForegroundPushMode>(Mode);
+}
+
+void UIOSCleverTapInstance::SetForegroundPushMode(ECleverTapForegroundPushMode Mode)
+{
+	if (static_cast<uint8>(Mode) > static_cast<uint8>(ECleverTapForegroundPushMode::NotificationCenterOnly))
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("SetForegroundPushMode: unknown mode %d ignored"), static_cast<int32>(Mode));
+		return;
+	}
+	UE_LOG(LogCleverTap, Log, TEXT("SetForegroundPushMode(%d)"), static_cast<int32>(Mode));
+	GForegroundPushMode.store(static_cast<int32>(Mode));
 }
 
 void UIOSCleverTapInstance::HandleWillPresentNotification(NSDictionary* UserInfo)

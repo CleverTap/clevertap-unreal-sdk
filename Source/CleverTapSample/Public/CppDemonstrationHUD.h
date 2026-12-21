@@ -79,6 +79,10 @@ private:
 	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
 	static void CallGetActiveNotificationCount();
 
+	/** QA (iOS): each call moves to the next foreground push mode; send a push with the game open to see it. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
+	static void CallCycleForegroundPushMode();
+
 	/** QA: fetches the latest in-app campaigns now and shows whether it worked. */
 	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
 	static void CallFetchInApps();

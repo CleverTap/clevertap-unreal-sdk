@@ -151,6 +151,11 @@ void UNullCleverTapInstance::SetApplicationIconBadgeNumber(int32 Number)
 	CleverTapSDK::Ignore(Number);
 }
 
+void UNullCleverTapInstance::SetForegroundPushMode(ECleverTapForegroundPushMode Mode)
+{
+	CleverTapSDK::Ignore(Mode);
+}
+
 void UNullCleverTapInstance::GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult)
 {
 	// No notification tray in the Editor; deliver 0 later on the game thread, like the device implementations.

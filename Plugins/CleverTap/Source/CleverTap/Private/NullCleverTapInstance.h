@@ -56,6 +56,7 @@ public:
 
 	bool LocalizeAndroidNotificationChannelGroup(const FString& GroupID, const FText& GroupName) override;
 	void SetApplicationIconBadgeNumber(int32 Number) override;
+	void SetForegroundPushMode(ECleverTapForegroundPushMode Mode) override;
 	void GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult) override;
 
 	void RegisterCleverTapUrlHandler(TUniqueFunction<bool(FString, ECleverTapChannel)> UrlHandler) override;

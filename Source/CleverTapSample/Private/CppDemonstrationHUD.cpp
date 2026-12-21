@@ -534,6 +534,17 @@ void ACppDemonstrationHUD::CallGetActiveNotificationCount() // static
 	});
 }
 
+// Same as Unity's SDKPanel.CallCycleForegroundPushMode: OpenImmediately -> ShowBanner -> NotificationCenterOnly -> ...
+void ACppDemonstrationHUD::CallCycleForegroundPushMode() // static
+{
+	static ECleverTapForegroundPushMode Mode = ECleverTapForegroundPushMode::OpenImmediately;
+	Mode = static_cast<ECleverTapForegroundPushMode>((static_cast<uint8>(Mode) + 1) % 3);
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().SetForegroundPushMode(Mode);
+	const FString Name = StaticEnum<ECleverTapForegroundPushMode>()->GetNameStringByValue(static_cast<int64>(Mode));
+	UE_LOG(LogCleverTapSample, Display, TEXT("[ForegroundPush] Mode set to %s"), *Name);
+	ShowQAMessage(FString::Printf(TEXT("Foreground push: %s"), *Name));
+}
+
 namespace
 {
 // App Inbox QA, same flow as Unity's CTExample AppInbox.cs: "Initialize" first; "Show Inbox" before that waits and
