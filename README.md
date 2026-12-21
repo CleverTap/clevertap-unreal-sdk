@@ -387,6 +387,12 @@ void UMyCleverTapListener::HandlePushNotificationClicked(const FCleverTapPropert
 ## In-App Notifications
 In-app notifications are initially suspended. When your callbacks are set up then call
 `UCleverTapInstance::ResumeInAppNotifications()` to begin receiving in-app notifications.
+In-apps still waiting when the game is closed are not shown in the next session.
+
+**Audio and video (Android):** audio/video In-Apps and App Inbox messages need AndroidX Media3. Uncomment the three
+`androidx.media3` lines in `Plugins/CleverTap/Source/CleverTap/CleverTap_Android_UPL.xml`. Without them, audio/video
+In-Apps are not shown and audio/video inbox messages are deleted from the device. (CleverTap Android SDK 9.0.0 and
+later no longer support ExoPlayer.)
 
 The payload parameters for all in-app notifications callbacks have their nested objects flattened as dot separated keys
 in the property map so that the object `{"a": { "b": 3.14 }}` would have a single entry of

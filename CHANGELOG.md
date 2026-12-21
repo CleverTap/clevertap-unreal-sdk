@@ -3,6 +3,14 @@
 
 ## [Unreleased]
 
+### Updated
+- Android CleverTap SDK upgraded from **8.5.0** to **9.0.1** ([changelog](https://github.com/CleverTap/clevertap-android-sdk/blob/master/docs/CTCORECHANGELOG.md)).
+- iOS CleverTap SDK upgraded from **7.9.0** to **7.9.2** ([changelog](https://github.com/CleverTap/clevertap-ios-sdk/blob/master/CHANGELOG.md)).
+- Android push-templates upgraded from **2.0.0** to **2.8.0**. It adds the `android.permission.POST_PROMOTED_NOTIFICATIONS` permission to the merged manifest (used by Live Update templates on Android 16).
+- **Breaking (Android):** CleverTap Android SDK 9.0.0 no longer supports ExoPlayer. Audio and video In-Apps and App Inbox messages need AndroidX Media3 (`androidx.media3:media3-exoplayer`, `media3-exoplayer-hls`, `media3-ui`). Without it, audio/video In-Apps are not shown and audio/video inbox messages are deleted from the device. The three lines are in `CleverTap_Android_UPL.xml`, commented out; uncomment them to turn Media3 on. The old ExoPlayer lines and ProGuard rules were removed.
+- **Breaking (iOS):** the CleverTap iOS SDK now needs iOS 15.0 or higher (from 7.9.1). UE 5.2 projects already default to iOS 15.
+- **Change (Android):** In-Apps still waiting to be shown when a session ends are no longer shown in the next session (Android SDK 9.0.1, same as iOS). For example, In-Apps queued while `SuspendInAppNotifications()` was on are dropped when the game is started again.
+
 ### Added
 - `SetApplicationIconBadgeNumber(Number)` — sets the app icon badge number on iOS (`0` clears it), using `UNUserNotificationCenter setBadgeCount:` on iOS 16+ and `applicationIconBadgeNumber` on iOS 15. iOS only; no-op on Android and in the Editor. Blueprint category `CleverTap|Push`.
 - `GetActiveNotificationCount(OnResult)` — gets how many of the app's notifications are currently shown in the notification tray (Android) or Notification Center (iOS), so games can build their own badge or unread indicator (on Android, e.g. with a launcher badge library). The count is delivered later on the game thread; group summaries aren't counted on Android; always 0 in the Editor. C++ (lambda) and Blueprint (`CleverTap|Push`, event pin).
