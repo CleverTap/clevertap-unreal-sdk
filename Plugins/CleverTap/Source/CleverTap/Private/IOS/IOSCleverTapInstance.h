@@ -98,6 +98,17 @@ public:
   void SuspendInAppNotifications() override;
   void FetchInApps(TUniqueFunction<void(bool)> OnResult) override;
   void ClearInAppResources(bool bExpiredOnly) override;
+  void SyncCustomTemplates(bool bIsProduction) override;
+  void CustomTemplateSetPresented(const FString& TemplateName) override;
+  void CustomTemplateSetDismissed(const FString& TemplateName) override;
+  void CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<FString> CustomTemplateGetString(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<bool> CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<int64> CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<double> CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName) override;
+  FCleverTapProperties CustomTemplateGetDictionary(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<FString> CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName) override;
+  FString CustomTemplateDescribe(const FString& TemplateName) override;
 
   void Unmute() override;
   void DismissPipInApp() override;

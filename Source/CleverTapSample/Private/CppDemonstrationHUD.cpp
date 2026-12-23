@@ -79,6 +79,11 @@ void ACppDemonstrationHUD::BeginPlay()
 	CleverTapInst.OnInboxItemClicked.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleInboxItemClicked);
 	CleverTapInst.OnInboxButtonClicked.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleInboxButtonClicked);
 
+	// Custom code templates QA: bound before the main menu resumes in-app notifications
+	CleverTapInst.OnCustomTemplatePresent.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleCustomTemplatePresent);
+	CleverTapInst.OnCustomFunctionPresent.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleCustomTemplatePresent);
+	CleverTapInst.OnCustomTemplateClose.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleCustomTemplateClose);
+
 	Super::BeginPlay();
 
 	// Set cursor mode for UI
@@ -637,6 +642,47 @@ void ACppDemonstrationHUD::CallClearInAppResources() // static
 	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().ClearInAppResources(false);
 	UE_LOG(LogCleverTapSample, Display, TEXT("[InApps] ClearInAppResources(all) called"));
 	ShowQAMessage(TEXT("In-app files cleared"));
+}
+
+void ACppDemonstrationHUD::CallSyncCustomTemplates() // static
+{
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().SyncCustomTemplates();
+	UE_LOG(LogCleverTapSample, Display, TEXT("[CustomTemplates] SyncCustomTemplates called"));
+	ShowQAMessage(TEXT("Custom templates synced (check the dashboard)"));
+}
+
+// QA stand-in for a game's own popup: show the arguments for 5 seconds, then close. A real game would open its UI,
+// call SetPresented() once it is visible and SetDismissed() when the player closes it (or TriggerAction for a button).
+void ACppDemonstrationHUD::HandleCustomTemplatePresent(UCleverTapTemplateContext* Context)
+{
+	if (!Context)
+	{
+		return;
+	}
+	const FString Kind = Context->bIsFunction ? TEXT("Custom Function") : TEXT("Custom Template");
+	UE_LOG(LogCleverTapSample, Display, TEXT("[CustomTemplates] %s present: %s"), *Kind, *Context->Describe());
+	ShowQAMessage(FString::Printf(TEXT("%s: %s"), *Kind, *Context->TemplateName));
+	Context->SetPresented();
+
+	TWeakObjectPtr<UCleverTapTemplateContext> WeakContext(Context);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakContext](float) {
+		if (UCleverTapTemplateContext* Ctx = WeakContext.Get(); Ctx && Ctx->IsActive())
+		{
+			UE_LOG(LogCleverTapSample, Display, TEXT("[CustomTemplates] Dismissing %s"), *Ctx->TemplateName);
+			Ctx->SetDismissed();
+		}
+		return false; // one shot
+	}), 5.0f);
+}
+
+void ACppDemonstrationHUD::HandleCustomTemplateClose(UCleverTapTemplateContext* Context)
+{
+	if (!Context)
+	{
+		return;
+	}
+	UE_LOG(LogCleverTapSample, Display, TEXT("[CustomTemplates] Custom Template close: %s"), *Context->TemplateName);
+	Context->SetDismissed();
 }
 
 void ACppDemonstrationHUD::LocalizeAndroidNotificationChannels()

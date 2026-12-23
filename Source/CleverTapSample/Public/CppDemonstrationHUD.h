@@ -3,6 +3,7 @@
 
 #include "CleverTapInbox.h"
 #include "CleverTapProperties.h"
+#include "CleverTapTemplateContext.h"
 #include "GameFramework/HUD.h"
 #include "CppDemonstrationHUD.generated.h"
 
@@ -113,6 +114,17 @@ private:
 
 	UFUNCTION() // For dynamic binding
 	void HandleInboxButtonClicked(const FCleverTapProperties& CustomExtras);
+
+	/** Custom Templates: uploads the templates in <Project>/CleverTap/CustomTemplates to the dashboard
+	 *  (Unity: SyncCustomTemplates button). Development build + test device only. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|CustomTemplates")
+	static void CallSyncCustomTemplates();
+
+	UFUNCTION() // For dynamic binding
+	void HandleCustomTemplatePresent(UCleverTapTemplateContext* Context);
+
+	UFUNCTION() // For dynamic binding
+	void HandleCustomTemplateClose(UCleverTapTemplateContext* Context);
 
 	void LocalizeAndroidNotificationChannels();
 

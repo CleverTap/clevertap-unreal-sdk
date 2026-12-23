@@ -320,3 +320,29 @@ FString UNullCleverTapInstance::GetFileVariablePath(const FString& Name) const
 
 TArray<TMap<FString, FString>> UNullCleverTapInstance::GetVariants()
 	{ return {}; }
+
+// Custom code templates: no in-apps in the Editor, so no context is ever active.
+void UNullCleverTapInstance::SyncCustomTemplates(bool bIsProduction)
+{
+	CleverTapSDK::Ignore(bIsProduction);
+	UE_LOG(LogCleverTap, Log, TEXT("SyncCustomTemplates is not supported on this platform"));
+}
+void UNullCleverTapInstance::CustomTemplateSetPresented(const FString& TemplateName) { CleverTapSDK::Ignore(TemplateName); }
+void UNullCleverTapInstance::CustomTemplateSetDismissed(const FString& TemplateName) { CleverTapSDK::Ignore(TemplateName); }
+void UNullCleverTapInstance::CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); }
+TOptional<FString> UNullCleverTapInstance::CustomTemplateGetString(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+TOptional<bool> UNullCleverTapInstance::CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+TOptional<int64> UNullCleverTapInstance::CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+TOptional<double> UNullCleverTapInstance::CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+FCleverTapProperties UNullCleverTapInstance::CustomTemplateGetDictionary(
+	const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+TOptional<FString> UNullCleverTapInstance::CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+FString UNullCleverTapInstance::CustomTemplateDescribe(const FString& TemplateName)
+	{ CleverTapSDK::Ignore(TemplateName); return {}; }

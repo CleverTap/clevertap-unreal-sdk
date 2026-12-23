@@ -1714,4 +1714,224 @@ void ClearInAppResources(JNIEnv* Env, jobject CleverTapInstance, bool bExpiredOn
 	HandleException(Env, TEXT("clearInAppResources()"));
 }
 
+//
+// Custom code templates. The Java helpers catch everything, so a missing template never throws.
+//
+
+static jclass GetTemplatesClass(JNIEnv* Env)
+{
+	static jclass TemplatesClass = CacheClass(Env, "com/clevertap/android/unreal/UECleverTapTemplates");
+	return TemplatesClass;
+}
+
+// Calls a static UECleverTapTemplates method (CleverTapAPI, String[, String]) returning an object (local ref or null).
+static jobject CallTemplateObjectMethod(JNIEnv* Env, jobject CleverTapInstance, jmethodID Method,
+	const FString& TemplateName, const FString* ArgName, const TCHAR* Context)
+{
+	if (!Env || !CleverTapInstance || !Method)
+	{
+		return nullptr;
+	}
+	jstring JTemplate = Env->NewStringUTF(TCHAR_TO_UTF8(*TemplateName));
+	jstring JArg = ArgName ? Env->NewStringUTF(TCHAR_TO_UTF8(**ArgName)) : nullptr;
+	jobject Result = ArgName ? Env->CallStaticObjectMethod(GetTemplatesClass(Env), Method, CleverTapInstance, JTemplate, JArg)
+							 : Env->CallStaticObjectMethod(GetTemplatesClass(Env), Method, CleverTapInstance, JTemplate);
+	Env->DeleteLocalRef(JTemplate);
+	if (JArg)
+	{
+		Env->DeleteLocalRef(JArg);
+	}
+	if (HandleException(Env, Context))
+	{
+		return nullptr;
+	}
+	return Result;
+}
+
+static TOptional<FString> CallTemplateStringMethod(JNIEnv* Env, jobject CleverTapInstance, jmethodID Method,
+	const FString& TemplateName, const FString* ArgName, const TCHAR* Context)
+{
+	jobject Result = CallTemplateObjectMethod(Env, CleverTapInstance, Method, TemplateName, ArgName, Context);
+	if (!Result)
+	{
+		return {};
+	}
+	return FJavaHelper::FStringFromLocalRef(Env, (jstring)Result);
+}
+
+static void CallTemplateVoidMethod(JNIEnv* Env, jobject CleverTapInstance, jmethodID Method,
+	const FString& TemplateName, const FString* ArgName, const TCHAR* Context)
+{
+	if (!Env || !CleverTapInstance || !Method)
+	{
+		return;
+	}
+	jstring JTemplate = Env->NewStringUTF(TCHAR_TO_UTF8(*TemplateName));
+	jstring JArg = ArgName ? Env->NewStringUTF(TCHAR_TO_UTF8(**ArgName)) : nullptr;
+	if (ArgName)
+	{
+		Env->CallStaticBooleanMethod(GetTemplatesClass(Env), Method, CleverTapInstance, JTemplate, JArg);
+	}
+	else
+	{
+		Env->CallStaticBooleanMethod(GetTemplatesClass(Env), Method, CleverTapInstance, JTemplate);
+	}
+	Env->DeleteLocalRef(JTemplate);
+	if (JArg)
+	{
+		Env->DeleteLocalRef(JArg);
+	}
+	HandleException(Env, Context);
+}
+
+#define CT_TEMPLATE_METHOD(Name, Sig) \
+	static jmethodID Method = GetStaticMethodID(Env, GetTemplatesClass(Env), Name, Sig)
+
+void SetCustomTemplatesNativeInstance(JNIEnv* Env, jlong NativeInstancePtr)
+{
+	CT_TEMPLATE_METHOD("setNativeInstance", "(J)V");
+	if (!Env || !Method)
+	{
+		return;
+	}
+	Env->CallStaticVoidMethod(GetTemplatesClass(Env), Method, NativeInstancePtr);
+	HandleException(Env, TEXT("UECleverTapTemplates.setNativeInstance()"));
+}
+
+void SyncCustomTemplates(JNIEnv* Env, jobject CleverTapInstance)
+{
+	CT_TEMPLATE_METHOD("syncCustomTemplates", "(Lcom/clevertap/android/sdk/CleverTapAPI;)Z");
+	if (!Env || !CleverTapInstance || !Method)
+	{
+		return;
+	}
+	Env->CallStaticBooleanMethod(GetTemplatesClass(Env), Method, CleverTapInstance);
+	HandleException(Env, TEXT("UECleverTapTemplates.syncCustomTemplates()"));
+}
+
+void CustomTemplateSetPresented(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName)
+{
+	CT_TEMPLATE_METHOD("setPresented", "(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;)Z");
+	CallTemplateVoidMethod(Env, CleverTapInstance, Method, TemplateName, nullptr, TEXT("UECleverTapTemplates.setPresented()"));
+}
+
+void CustomTemplateSetDismissed(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName)
+{
+	CT_TEMPLATE_METHOD("setDismissed", "(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;)Z");
+	CallTemplateVoidMethod(Env, CleverTapInstance, Method, TemplateName, nullptr, TEXT("UECleverTapTemplates.setDismissed()"));
+}
+
+void CustomTemplateTriggerAction(
+	JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CT_TEMPLATE_METHOD("triggerAction",
+		"(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;Ljava/lang/String;)Z");
+	CallTemplateVoidMethod(Env, CleverTapInstance, Method, TemplateName, &ArgName, TEXT("UECleverTapTemplates.triggerAction()"));
+}
+
+TOptional<FString> CustomTemplateGetString(
+	JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CT_TEMPLATE_METHOD("getString",
+		"(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+	return CallTemplateStringMethod(Env, CleverTapInstance, Method, TemplateName, &ArgName, TEXT("UECleverTapTemplates.getString()"));
+}
+
+TOptional<FString> CustomTemplateGetFile(
+	JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CT_TEMPLATE_METHOD("getFile",
+		"(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+	return CallTemplateStringMethod(Env, CleverTapInstance, Method, TemplateName, &ArgName, TEXT("UECleverTapTemplates.getFile()"));
+}
+
+FString CustomTemplateDescribe(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName)
+{
+	CT_TEMPLATE_METHOD("contextToString", "(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;)Ljava/lang/String;");
+	return CallTemplateStringMethod(Env, CleverTapInstance, Method, TemplateName, nullptr,
+		TEXT("UECleverTapTemplates.contextToString()")).Get(FString{});
+}
+
+TOptional<bool> CustomTemplateGetBool(
+	JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CT_TEMPLATE_METHOD("getBoolean", "(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;Ljava/lang/String;)I");
+	if (!Env || !CleverTapInstance || !Method)
+	{
+		return {};
+	}
+	jstring JTemplate = Env->NewStringUTF(TCHAR_TO_UTF8(*TemplateName));
+	jstring JArg = Env->NewStringUTF(TCHAR_TO_UTF8(*ArgName));
+	const jint Value = Env->CallStaticIntMethod(GetTemplatesClass(Env), Method, CleverTapInstance, JTemplate, JArg);
+	Env->DeleteLocalRef(JTemplate);
+	Env->DeleteLocalRef(JArg);
+	if (HandleException(Env, TEXT("UECleverTapTemplates.getBoolean()")) || Value < 0)
+	{
+		return {};
+	}
+	return Value == 1;
+}
+
+TOptional<int64> CustomTemplateGetInt64(
+	JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CT_TEMPLATE_METHOD("getLong",
+		"(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Long;");
+	static jclass LongClass = CacheClass(Env, "java/lang/Long");
+	static jmethodID LongValue = GetMethodID(Env, LongClass, "longValue", "()J");
+	jobject Result = CallTemplateObjectMethod(Env, CleverTapInstance, Method, TemplateName, &ArgName,
+		TEXT("UECleverTapTemplates.getLong()"));
+	if (!Result || !LongValue)
+	{
+		return {};
+	}
+	const jlong Value = Env->CallLongMethod(Result, LongValue);
+	Env->DeleteLocalRef(Result);
+	if (HandleException(Env, TEXT("Long.longValue()")))
+	{
+		return {};
+	}
+	return static_cast<int64>(Value);
+}
+
+TOptional<double> CustomTemplateGetDouble(
+	JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CT_TEMPLATE_METHOD("getDouble",
+		"(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Double;");
+	static jclass DoubleClass = CacheClass(Env, "java/lang/Double");
+	static jmethodID DoubleValue = GetMethodID(Env, DoubleClass, "doubleValue", "()D");
+	jobject Result = CallTemplateObjectMethod(Env, CleverTapInstance, Method, TemplateName, &ArgName,
+		TEXT("UECleverTapTemplates.getDouble()"));
+	if (!Result || !DoubleValue)
+	{
+		return {};
+	}
+	const jdouble Value = Env->CallDoubleMethod(Result, DoubleValue);
+	Env->DeleteLocalRef(Result);
+	if (HandleException(Env, TEXT("Double.doubleValue()")))
+	{
+		return {};
+	}
+	return static_cast<double>(Value);
+}
+
+FCleverTapProperties CustomTemplateGetDictionary(
+	JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CT_TEMPLATE_METHOD("getMap",
+		"(Lcom/clevertap/android/sdk/CleverTapAPI;Ljava/lang/String;Ljava/lang/String;)Ljava/util/HashMap;");
+	jobject Result = CallTemplateObjectMethod(Env, CleverTapInstance, Method, TemplateName, &ArgName,
+		TEXT("UECleverTapTemplates.getMap()"));
+	if (!Result)
+	{
+		return {};
+	}
+	FCleverTapProperties Properties = ConvertJavaMapToCleverTapProperties(Env, Result);
+	Env->DeleteLocalRef(Result);
+	return Properties;
+}
+
+#undef CT_TEMPLATE_METHOD
+
 }}} // namespace CleverTapSDK::Android::JNI

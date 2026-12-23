@@ -27,6 +27,7 @@
 #import <CleverTapSDK/CTVar.h>
 #import <CleverTapSDK/CleverTap+CTVar.h>
 #import <CleverTapSDK/CleverTap+Inbox.h>
+#import <CleverTapSDK/CTTemplateContext.h>
 #import <objc/runtime.h>
 #import <UserNotifications/UserNotifications.h>
 
@@ -1991,4 +1992,98 @@ void UIOSCleverTapInstance::ClearInAppResources(bool bExpiredOnly)
 	check(NativeInstance != nil);
 	UE_LOG(LogCleverTap, Log, TEXT("ClearInAppResources(%s)"), bExpiredOnly ? TEXT("expired only") : TEXT("all"));
 	[NativeInstance clearInAppResources:bExpiredOnly ? YES : NO];
+}
+
+// Custom code templates. Every call looks up the native context that is active for the name; nil = not active.
+
+static CTTemplateContext* ActiveTemplateContext(CleverTap* NativeInstance, const FString& TemplateName)
+{
+	CTTemplateContext* Context = NativeInstance ? [NativeInstance activeContextForTemplate:TemplateName.GetNSString()] : nil;
+	if (Context == nil)
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("Custom template '%s' is not currently active"), *TemplateName);
+	}
+	return Context;
+}
+
+static NSNumber* TemplateNumberArg(CleverTap* NativeInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	id Value = Context ? [Context numberNamed:ArgName.GetNSString()] : nil;
+	return [Value isKindOfClass:[NSNumber class]] ? (NSNumber*)Value : nil;
+}
+
+void UIOSCleverTapInstance::SyncCustomTemplates(bool bIsProduction)
+{
+	UE_LOG(LogCleverTap, Log, TEXT("SyncCustomTemplates(bIsProduction=%s)"), bIsProduction ? TEXT("true") : TEXT("false"));
+	[NativeInstance syncCustomTemplates:bIsProduction ? YES : NO];
+}
+
+void UIOSCleverTapInstance::CustomTemplateSetPresented(const FString& TemplateName)
+{
+	[ActiveTemplateContext(NativeInstance, TemplateName) presented];
+}
+
+void UIOSCleverTapInstance::CustomTemplateSetDismissed(const FString& TemplateName)
+{
+	[ActiveTemplateContext(NativeInstance, TemplateName) dismissed];
+}
+
+void UIOSCleverTapInstance::CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName)
+{
+	[ActiveTemplateContext(NativeInstance, TemplateName) triggerActionNamed:ArgName.GetNSString()];
+}
+
+TOptional<FString> UIOSCleverTapInstance::CustomTemplateGetString(const FString& TemplateName, const FString& ArgName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	id Value = Context ? [Context stringNamed:ArgName.GetNSString()] : nil;
+	if (![Value isKindOfClass:[NSString class]])
+	{
+		return {};
+	}
+	return FString((NSString*)Value);
+}
+
+TOptional<bool> UIOSCleverTapInstance::CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName)
+{
+	NSNumber* Value = TemplateNumberArg(NativeInstance, TemplateName, ArgName);
+	return Value ? TOptional<bool>(Value.boolValue == YES) : TOptional<bool>();
+}
+
+TOptional<int64> UIOSCleverTapInstance::CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName)
+{
+	NSNumber* Value = TemplateNumberArg(NativeInstance, TemplateName, ArgName);
+	return Value ? TOptional<int64>(static_cast<int64>(Value.longLongValue)) : TOptional<int64>();
+}
+
+TOptional<double> UIOSCleverTapInstance::CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName)
+{
+	NSNumber* Value = TemplateNumberArg(NativeInstance, TemplateName, ArgName);
+	return Value ? TOptional<double>(Value.doubleValue) : TOptional<double>();
+}
+
+FCleverTapProperties UIOSCleverTapInstance::CustomTemplateGetDictionary(
+	const FString& TemplateName, const FString& ArgName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	NSDictionary* Dict = Context ? [Context dictionaryNamed:ArgName.GetNSString()] : nil;
+	return ConvertFromNSDictionary(Dict); // nested objects become "group.key" keys
+}
+
+TOptional<FString> UIOSCleverTapInstance::CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	NSString* Path = Context ? [Context fileNamed:ArgName.GetNSString()] : nil;
+	if (Path == nil)
+	{
+		return {};
+	}
+	return FString(Path);
+}
+
+FString UIOSCleverTapInstance::CustomTemplateDescribe(const FString& TemplateName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	return Context ? FString(Context.debugDescription) : FString{}; // description is only the object address
 }

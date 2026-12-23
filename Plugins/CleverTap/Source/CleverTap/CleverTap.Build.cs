@@ -73,6 +73,14 @@ public class CleverTap : ModuleRules
 			RuntimeDependencies.Add(CleverTapFrameworkPath);
 			RuntimeDependencies.Add(SDWebImageFrameworkPath);
 
+			// Custom code in-app templates: stage <Project>/CleverTap/CustomTemplates/*.json as loose files; the iOS code
+			// reads and registers them before creating the CleverTap instance. (Android: the UPL copies them to assets.)
+			if (Target.ProjectFile != null &&
+				Directory.Exists(Path.Combine(Target.ProjectFile.Directory.FullName, "CleverTap", "CustomTemplates")))
+			{
+				RuntimeDependencies.Add("$(ProjectDir)/CleverTap/CustomTemplates/*.json", StagedFileType.NonUFS);
+			}
+
 			string RelPluginPath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
 			AdditionalPropertiesForReceipt.Add("IOSPlugin", Path.Combine(RelPluginPath, "CleverTap_IOS_UPL.xml"));
 		}

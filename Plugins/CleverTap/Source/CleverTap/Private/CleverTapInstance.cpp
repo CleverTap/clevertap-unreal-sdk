@@ -268,3 +268,38 @@ void UCleverTapInstance::BroadcastInboxItemClicked(const FString& MessageJson, i
 	}
 	OnInboxItemClicked.Broadcast(Message, ContentPageIndex, ButtonIndex);
 }
+
+UCleverTapTemplateContext* UCleverTapInstance::GetActiveTemplateContext(const FString& TemplateName) const
+{
+	return ActiveTemplateContexts.FindRef(TemplateName);
+}
+
+void UCleverTapInstance::BroadcastCustomTemplateEvent(const FString& TemplateName, ECleverTapCustomTemplateEvent Event)
+{
+	check(IsInGameThread());
+	UCleverTapTemplateContext* Context = ActiveTemplateContexts.FindRef(TemplateName);
+	if (Event != ECleverTapCustomTemplateEvent::TemplateClose || Context == nullptr)
+	{
+		// A new presentation always gets a new context; the SDK shows one in-app at a time, so an old context with
+		// the same name is no longer valid.
+		Context = NewObject<UCleverTapTemplateContext>(this);
+		Context->TemplateName = TemplateName;
+		Context->bIsFunction = Event == ECleverTapCustomTemplateEvent::FunctionPresent;
+		Context->Instance = this;
+		ActiveTemplateContexts.Add(TemplateName, Context);
+	}
+
+	UE_LOG(LogCleverTap, Log, TEXT("Custom template event %d for '%s'"), static_cast<int32>(Event), *TemplateName);
+	switch (Event)
+	{
+	case ECleverTapCustomTemplateEvent::TemplatePresent:
+		OnCustomTemplatePresent.Broadcast(Context);
+		break;
+	case ECleverTapCustomTemplateEvent::TemplateClose:
+		OnCustomTemplateClose.Broadcast(Context);
+		break;
+	case ECleverTapCustomTemplateEvent::FunctionPresent:
+		OnCustomFunctionPresent.Broadcast(Context);
+		break;
+	}
+}

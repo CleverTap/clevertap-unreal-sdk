@@ -4,6 +4,7 @@
 #include "CleverTapInbox.h"
 #include "CleverTapProperties.h"
 #include "CleverTapPushPrimerConfig.h"
+#include "CleverTapTemplateContext.h"
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -65,6 +66,19 @@ DECLARE_DYNAMIC_DELEGATE_OneParam(FOnActiveNotificationCount, int32, Count);
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnInAppsFetched, bool, bSuccess);
 
 /** Fired when the App Inbox is ready after InitializeInbox(). */
+/**
+ * Delegate type for custom code in-app templates and app functions (see OnCustomTemplatePresent).
+ */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCustomTemplate, UCleverTapTemplateContext*, Context);
+
+/** Native custom-template callbacks, as sent by the platform code (values match the Android bridge). */
+enum class ECleverTapCustomTemplateEvent : uint8
+{
+	TemplatePresent = 0,
+	TemplateClose = 1,
+	FunctionPresent = 2,
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInboxInitialized);
 
 /** Fired when App Inbox messages are added, deleted or marked read. */
@@ -753,6 +767,48 @@ public:
 	virtual void ClearInAppResources(bool bExpiredOnly) PURE_VIRTUAL(UCleverTapInstance::ClearInAppResources, ;);
 
 	/**
+	 * Uploads the custom code in-app templates and app functions (the JSON files in <Project>/CleverTap/CustomTemplates)
+	 * to the CleverTap dashboard, so campaigns can use them. Development builds only, and the device must be marked as
+	 * a test device on the dashboard. bIsProduction (iOS only) allows a sync from a Shipping build; don't release such
+	 * a build. Android and iOS only.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|CustomTemplates")
+	virtual void SyncCustomTemplates(bool bIsProduction = false)
+		PURE_VIRTUAL(UCleverTapInstance::SyncCustomTemplates, ;);
+
+	/** The context of a template or function that is currently active (presented and not yet dismissed), or null. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|CustomTemplates")
+	UCleverTapTemplateContext* GetActiveTemplateContext(const FString& TemplateName) const;
+
+	/**
+	 * Used by the platform code: creates or finds the template context and broadcasts the matching delegate.
+	 * Call on the game thread.
+	 */
+	void BroadcastCustomTemplateEvent(const FString& TemplateName, ECleverTapCustomTemplateEvent Event);
+
+	/**
+	 * Fires when a custom template should be shown. Show your UI, call Context->SetPresented() once it is visible,
+	 * and Context->SetDismissed() when it closes. Bind before calling ResumeInAppNotifications().
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|CustomTemplates")
+	FOnCustomTemplate OnCustomTemplatePresent;
+
+	/**
+	 * Fires when a template's "close" action runs (for example a close button configured in the campaign).
+	 * Close your UI and call Context->SetDismissed().
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|CustomTemplates")
+	FOnCustomTemplate OnCustomTemplateClose;
+
+	/**
+	 * Fires when an app function is triggered (from a campaign or as another template's action).
+	 * A visual function must call SetPresented() / SetDismissed() like a template; a non-visual one should call
+	 * SetDismissed() when it has finished.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|CustomTemplates")
+	FOnCustomTemplate OnCustomFunctionPresent;
+
+	/**
 	 * Resumes event recording and network traffic after the SDK has been muted.
 	 * Android only — iOS SDK has no equivalent; logs "unsupported" on iOS and is a no-op on Null/Editor.
 	 */
@@ -1090,6 +1146,33 @@ protected:
 
 	/** Parses the native message JSON and broadcasts OnInboxItemClicked. Call on the game thread. */
 	void BroadcastInboxItemClicked(const FString& MessageJson, int32 ContentPageIndex, int32 ButtonIndex);
+
+	/** Platform hooks for UCleverTapTemplateContext. They act on the native context active for TemplateName. */
+	friend class UCleverTapTemplateContext;
+	virtual void CustomTemplateSetPresented(const FString& TemplateName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateSetPresented, ;);
+	virtual void CustomTemplateSetDismissed(const FString& TemplateName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateSetDismissed, ;);
+	virtual void CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateTriggerAction, ;);
+	virtual TOptional<FString> CustomTemplateGetString(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetString, return {};);
+	virtual TOptional<bool> CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetBool, return {};);
+	virtual TOptional<int64> CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetInt64, return {};);
+	virtual TOptional<double> CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetDouble, return {};);
+	virtual FCleverTapProperties CustomTemplateGetDictionary(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetDictionary, return {};);
+	virtual TOptional<FString> CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetFile, return {};);
+	virtual FString CustomTemplateDescribe(const FString& TemplateName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateDescribe, return {};);
+
+	/** Contexts presented and not yet dismissed, by template name. */
+	UPROPERTY()
+	TMap<FString, TObjectPtr<UCleverTapTemplateContext>> ActiveTemplateContexts;
 
 private:
 	/** Copy all matching profile properties to a UStruct-based type T */

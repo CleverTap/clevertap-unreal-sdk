@@ -670,6 +670,131 @@ and iOS; in the Editor `FetchInApps()` reports `false` and `ClearInAppResources(
 If you call `FetchInApps()` again before the first one answers, both get the same result. While the SDK is offline
 (`SetOffline(true)` or `PauseSDK()`), the result comes once it is back online.
 
+## Custom Code In-App Templates
+Custom code templates let a campaign trigger UI that your game draws itself (a reward popup, a store offer, a mini
+game) instead of a standard CleverTap in-app message. There are two kinds:
+- **Templates** show UI and can have `action` arguments (for example a button that opens a URL or runs a function).
+- **App functions** can be used as actions. A *visual* function shows UI and waits in the in-app queue like a
+  template; a *non-visual* one runs at once and should not show UI.
+
+### Define templates
+Put one or more JSON files in **`<YourProject>/CleverTap/CustomTemplates/`**. The plugin packages them (Android: APK
+assets; iOS: staged next to the game files) and registers them with the native SDK when the game starts, before the
+CleverTap instance is created. The format is the same as the Unity SDK's:
+
+```json
+{
+  "Reward Popup": {
+    "type": "template",
+    "arguments": {
+      "title": { "type": "string", "value": "You won!" },
+      "coins": { "type": "number", "value": 100 },
+      "showConfetti": { "type": "boolean", "value": true },
+      "style": {
+        "type": "object",
+        "value": {
+          "color": { "type": "string", "value": "#FFD700" }
+        }
+      },
+      "image": { "type": "file" },
+      "claimAction": { "type": "action" }
+    }
+  },
+  "Grant Coins": {
+    "type": "function",
+    "isVisual": false,
+    "arguments": {
+      "amount": { "type": "number", "value": 50 }
+    }
+  }
+}
+```
+
+Argument types: `string`, `number` and `boolean` (they need a default `value`), `object` (a group of those),
+`file` (downloaded before the template is shown; no default) and `action` (templates only; no default). Arguments can
+also be grouped by name, for example `"style.color"`. Names must be unique across all files.
+
+> [!IMPORTANT]
+> The definitions are checked when the game starts. An invalid definition stops the app with an error that explains
+> what is wrong, so launch the game after every change.
+
+### Sync templates to the dashboard
+Campaigns can only use templates that were uploaded to the dashboard. Mark your device as a test device on the
+dashboard, run a **Development** build and call:
+
+```c++
+GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().SyncCustomTemplates();
+```
+
+On iOS, `SyncCustomTemplates(true)` also syncs from a Shipping build; don't release such a build.
+
+### Show a template
+Bind the delegates before you call `ResumeInAppNotifications()`. Each one gets a `UCleverTapTemplateContext`, which
+reads the campaign's values (or your JSON defaults) and reports back to CleverTap. While a template is showing, no other
+in-app message is shown, so always call `SetDismissed()` when your UI closes.
+
+```c++
+// Header (in UMyCleverTapListener):
+//   UFUNCTION() void HandleCustomTemplatePresent(UCleverTapTemplateContext* Context);
+//   UFUNCTION() void HandleCustomFunctionPresent(UCleverTapTemplateContext* Context);
+//   UFUNCTION() void HandleCustomTemplateClose(UCleverTapTemplateContext* Context);
+
+// Add these lines to your BindCleverTapCallbacks():
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnCustomTemplatePresent.AddDynamic(this, &UMyCleverTapListener::HandleCustomTemplatePresent);
+	CleverTap.OnCustomFunctionPresent.AddDynamic(this, &UMyCleverTapListener::HandleCustomFunctionPresent);
+	CleverTap.OnCustomTemplateClose.AddDynamic(this, &UMyCleverTapListener::HandleCustomTemplateClose);
+}
+
+void UMyCleverTapListener::HandleCustomTemplatePresent(UCleverTapTemplateContext* Context)
+{
+	if (Context->TemplateName == TEXT("Reward Popup"))
+	{
+		const FString Title = Context->GetString(TEXT("title"), TEXT(""));
+		const int32 Coins = Context->GetInt(TEXT("coins"), 0);
+		const FString ImagePath = Context->GetFile(TEXT("image")); // local file, already downloaded
+		const FCleverTapProperties Style = Context->GetDictionary(TEXT("style")); // key "color"
+		// ... open your popup with these values, then:
+		Context->SetPresented();
+		// When the player taps Claim: Context->TriggerAction(TEXT("claimAction"));
+		// When the popup closes:      Context->SetDismissed();
+	}
+}
+
+void UMyCleverTapListener::HandleCustomFunctionPresent(UCleverTapTemplateContext* Context)
+{
+	if (Context->TemplateName == TEXT("Grant Coins"))
+	{
+		const int32 Amount = Context->GetInt(TEXT("amount"), 0);
+		// ... give the coins, then:
+		Context->SetDismissed();
+	}
+}
+
+void UMyCleverTapListener::HandleCustomTemplateClose(UCleverTapTemplateContext* Context)
+{
+	// A "close" action ran (for example a close button set up in the campaign): close your UI.
+	Context->SetDismissed();
+}
+```
+
+| `UCleverTapTemplateContext` | What it does |
+|---|---|
+| `TemplateName`, `bIsFunction` | Which template or function this is |
+| `GetString`, `GetBool`, `GetInt`, `GetInt64`, `GetFloat`, `GetDouble` | An argument's value, or the default you pass if it isn't set |
+| `GetDictionary` | An `object` argument (or a name group) as `FCleverTapProperties`; nested objects get `group.key` keys |
+| `GetFile` | Local path of a downloaded `file` argument, `""` if none |
+| `SetPresented()` | Call when your UI is visible; records the campaign as viewed |
+| `TriggerAction(Name)` | Runs an `action` argument (templates only) |
+| `SetDismissed()` | Call when your UI closes; lets the next in-app show. The context is inactive afterwards |
+| `IsActive()`, `Describe()` | Whether the context is still active; a text dump of its values for logs |
+
+`GetActiveTemplateContext(Name)` on the instance returns the context of a template that is showing, or null. Everything
+is available in Blueprint under `CleverTap|CustomTemplates` (`GetInt64` and `GetDouble` are C++ only). In the Editor
+nothing is triggered and `SyncCustomTemplates()` only logs.
+
 ## Gaming Performance — PauseSDK / ResumeSDK
 
 During latency-sensitive gameplay sequences (boss fights, loading screens, cutscenes), use `PauseSDK()` to stop CleverTap from uploading events. Events are still recorded locally while paused and will be uploaded when `ResumeSDK()` is called — no data is lost.

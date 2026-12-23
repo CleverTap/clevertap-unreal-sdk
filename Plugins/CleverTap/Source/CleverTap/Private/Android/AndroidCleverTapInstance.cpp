@@ -64,6 +64,8 @@ void UAndroidCleverTapInstance::Initialize(JNIEnv* Env, jobject JavaCleverTapIns
 	JNI::SetInAppNotificationListener(Env, JavaCleverTapInstance, ListenerInstance);
 	JNI::SetInAppNotificationButtonListener(Env, JavaCleverTapInstance, ListenerInstance);
 	JNI::RegisterInboxListeners(Env, JavaCleverTapInstance, reinterpret_cast<jlong>(this));
+	// Last: this also delivers custom-template events that arrived before the instance existed.
+	JNI::SetCustomTemplatesNativeInstance(Env, reinterpret_cast<jlong>(this));
 }
 
 UAndroidCleverTapInstance::~UAndroidCleverTapInstance()
@@ -881,6 +883,79 @@ void UAndroidCleverTapInstance::BroadcastOnInboxItemClicked(
 	AsyncTask(ENamedThreads::GameThread, [NativeInstancePtr, MessageJson, ContentPageIndex, ButtonIndex]() {
 		if (auto* Inst = CheckedInstancePtr(NativeInstancePtr))
 			Inst->BroadcastInboxItemClicked(MessageJson, ContentPageIndex, ButtonIndex);
+	});
+}
+
+void UAndroidCleverTapInstance::SyncCustomTemplates(bool bIsProduction)
+{
+	CleverTapSDK::Ignore(bIsProduction); // iOS only; Android syncs only from debuggable builds
+	JNI::SyncCustomTemplates(JNI::GetJNIEnv(), JavaCleverTapInstance);
+}
+
+void UAndroidCleverTapInstance::CustomTemplateSetPresented(const FString& TemplateName)
+{
+	JNI::CustomTemplateSetPresented(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName);
+}
+
+void UAndroidCleverTapInstance::CustomTemplateSetDismissed(const FString& TemplateName)
+{
+	JNI::CustomTemplateSetDismissed(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName);
+}
+
+void UAndroidCleverTapInstance::CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName)
+{
+	JNI::CustomTemplateTriggerAction(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName, ArgName);
+}
+
+TOptional<FString> UAndroidCleverTapInstance::CustomTemplateGetString(const FString& TemplateName, const FString& ArgName)
+{
+	return JNI::CustomTemplateGetString(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName, ArgName);
+}
+
+TOptional<bool> UAndroidCleverTapInstance::CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName)
+{
+	return JNI::CustomTemplateGetBool(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName, ArgName);
+}
+
+TOptional<int64> UAndroidCleverTapInstance::CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName)
+{
+	return JNI::CustomTemplateGetInt64(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName, ArgName);
+}
+
+TOptional<double> UAndroidCleverTapInstance::CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName)
+{
+	return JNI::CustomTemplateGetDouble(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName, ArgName);
+}
+
+FCleverTapProperties UAndroidCleverTapInstance::CustomTemplateGetDictionary(
+	const FString& TemplateName, const FString& ArgName)
+{
+	return JNI::CustomTemplateGetDictionary(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName, ArgName);
+}
+
+TOptional<FString> UAndroidCleverTapInstance::CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName)
+{
+	return JNI::CustomTemplateGetFile(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName, ArgName);
+}
+
+FString UAndroidCleverTapInstance::CustomTemplateDescribe(const FString& TemplateName)
+{
+	return JNI::CustomTemplateDescribe(JNI::GetJNIEnv(), JavaCleverTapInstance, TemplateName);
+}
+
+// JNI entry point for UECleverTapTemplates.java (main thread)
+extern "C" JNIEXPORT void JNICALL Java_com_clevertap_android_unreal_UECleverTapTemplates_nativeOnCustomTemplateEvent(
+	JNIEnv* Env, jclass Class, jlong NativeInstancePtr, jstring TemplateName, jint Event)
+{
+	if (Event < 0 || Event > static_cast<jint>(ECleverTapCustomTemplateEvent::FunctionPresent))
+	{
+		return;
+	}
+	const FString Name = TemplateName ? FJavaHelper::FStringFromParam(Env, TemplateName) : FString{};
+	const auto EventType = static_cast<ECleverTapCustomTemplateEvent>(Event);
+	AsyncTask(ENamedThreads::GameThread, [NativeInstancePtr, Name, EventType]() {
+		if (auto* Inst = UAndroidCleverTapInstance::CheckedInstancePtr(NativeInstancePtr))
+			Inst->BroadcastCustomTemplateEvent(Name, EventType);
 	});
 }
 

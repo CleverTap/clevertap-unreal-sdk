@@ -38,6 +38,20 @@ void SuspendInAppNotifications(JNIEnv* Env, jobject CleverTapInstance);
 bool FetchInApps(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr, jlong RequestId);
 void ClearInAppResources(JNIEnv* Env, jobject CleverTapInstance, bool bExpiredOnly);
 
+// Custom code templates (UECleverTapTemplates.java). All are safe for an inactive template name.
+void SetCustomTemplatesNativeInstance(JNIEnv* Env, jlong NativeInstancePtr);
+void SyncCustomTemplates(JNIEnv* Env, jobject CleverTapInstance);
+void CustomTemplateSetPresented(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName);
+void CustomTemplateSetDismissed(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName);
+void CustomTemplateTriggerAction(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<FString> CustomTemplateGetString(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<bool> CustomTemplateGetBool(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<int64> CustomTemplateGetInt64(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<double> CustomTemplateGetDouble(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+FCleverTapProperties CustomTemplateGetDictionary(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<FString> CustomTemplateGetFile(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+FString CustomTemplateDescribe(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName);
+
 FString GetCleverTapID(JNIEnv* Env, jobject CleverTapInstance);
 
 void OnUserLogin(JNIEnv* Env, jobject CleverTapInstance, jobject Profile);

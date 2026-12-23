@@ -114,6 +114,12 @@
 			</false>
 		</if>
 
+		<!-- Custom code in-app templates: <Project>/CleverTap/CustomTemplates/*.json -> assets (read by UECleverTapTemplates).
+		     Old copies are deleted first so a removed definition file does not stay in the APK. -->
+		<deleteFiles filespec="assets/CleverTapSDK/CustomTemplates/*.json" />
+		<copyDir src="$S(AbsProjectDir)/CleverTap/CustomTemplates"
+			dst="$S(BuildDir)/assets/CleverTapSDK/CustomTemplates" />
+
 		<!-- FileProvider paths XML — required for openFile() on Android 7+ -->
 		<copyFile src="$S(PluginDir)/Private/Android/res/xml/clevertap_file_provider_paths.xml"
 			dst="$S(BuildDir)/res/xml/clevertap_file_provider_paths.xml" />
@@ -468,6 +474,10 @@
 	</gameApplicationAttachBaseContextAdditions>
 
 	<gameApplicationOnCreateAdditions>
+		<!-- Custom code in-app templates must be registered before the first CleverTapAPI instance is created. -->
+		<insert>
+			com.clevertap.android.unreal.UECleverTapTemplates.registerCustomTemplates(getApplicationContext());
+		</insert>
 		<!-- Static handler: registered regardless of CTAutoInit so push templates render for manually-initialised games too. -->
 		<insert>
 			com.clevertap.android.sdk.CleverTapAPI.setNotificationHandler((com.clevertap.android.sdk.interfaces.NotificationHandler)new com.clevertap.android.pushtemplates.PushTemplateNotificationHandler());
@@ -623,6 +633,10 @@
 			-keep class com.clevertap.android.unreal.UECleverTapListener{*;}
 			-keep class com.clevertap.android.unreal.UECleverTapInbox{*;}
 			-keep class com.clevertap.android.unreal.UECleverTapInbox$*{*;}
+			-keep class com.clevertap.android.unreal.UECleverTapTemplates{*;}
+			-keep class com.clevertap.android.unreal.UECleverTapTemplates$*{*;}
+			-keep interface com.clevertap.android.sdk.inapp.customtemplates.TemplatePresenter{*;}
+			-keep interface com.clevertap.android.sdk.inapp.customtemplates.FunctionPresenter{*;}
 
 			-keep interface com.clevertap.android.sdk.InAppNotificationButtonListener{*;}
 			-keep interface com.clevertap.android.sdk.InAppNotificationListener{*;}
