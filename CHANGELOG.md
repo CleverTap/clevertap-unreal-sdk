@@ -25,6 +25,8 @@
 
 ### Fixed
 - iOS, `bIOSPresentPushNotificationsInForeground=True`: a push that arrived while the game was open was shown as a banner but also handled as tapped at once (its deep link opened and a Notification Clicked event was recorded), and again when the player tapped the banner. It is now handled only when tapped. The banner now also plays the push's sound and sets the badge, like a background push.
+- The plugin wrote player data (profiles, events, push and in-app payloads, CleverTap IDs, deep links) to the device log in development builds, and in Shipping builds with logging turned on. The log now shows `<hidden>` instead. To see the values while debugging, set `LogCleverTap=Verbose` (see the README).
+- Android: the push service (`FcmMessageListenerService`) is now declared with `android:exported="false"`, so other apps can't start it. Push delivery is not affected: Firebase delivers messages through its own protected receiver.
 - Changes made in **Project Settings → Plugins → CleverTap** were not saved to `Config/DefaultEngine.ini` (only to the per-user editor config), so Android and iOS packaging, which reads `DefaultEngine.ini`, never saw them. `UCleverTapConfig` is now `defaultconfig`, so every change there is written to `DefaultEngine.ini`.
 
 ### Docs

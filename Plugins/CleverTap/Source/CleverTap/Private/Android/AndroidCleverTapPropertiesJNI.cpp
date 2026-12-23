@@ -4,6 +4,7 @@
 #include "Android/AndroidJNIUtilities.h"
 
 #include "CleverTapLog.h"
+#include "CleverTapLogValue.h"
 #include "CleverTapLogLevel.h"
 #include "CleverTapUtilities.h"
 
@@ -788,7 +789,7 @@ FCleverTapPropertyValue ConvertJavaObjectToCleverTapPropertyValue(JNIEnv* Env, j
 	FString StringResult = JavaObjectToString(Env, JavaValue);
 
 	UE_LOG(LogCleverTap, Warning, TEXT("Unsupported property type '%s', converted to string: \"%s\""),
-		*GetClassName(Env, Env->GetObjectClass(JavaValue)), *StringResult);
+		*GetClassName(Env, Env->GetObjectClass(JavaValue)), *CleverTapSDK::LogValue(StringResult));
 
 	return FCleverTapPropertyValue(StringResult);
 }

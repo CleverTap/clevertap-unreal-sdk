@@ -10,6 +10,7 @@
 #include "CleverTapInboxParser.h"
 #include "CleverTapInstance.h"
 #include "CleverTapLog.h"
+#include "CleverTapLogValue.h"
 #include "CleverTapSubsystem.h"
 #include "CleverTapUtilities.h"
 #include "IOS/IOSAppDelegate.h"
@@ -1479,7 +1480,8 @@ bool UIOSCleverTapInstance::HandleUrl(FString Url, ECleverTapChannel Channel)
 {
 	if (GetSharedURLFilterList().IsFilteredURL(Url))
 	{
-		UE_LOG(LogCleverTap, Log, TEXT("URL %s was filtered by shared configuration deep link requirements"), *Url);
+		UE_LOG(LogCleverTap, Log, TEXT("URL %s was filtered by shared configuration deep link requirements"),
+			*CleverTapSDK::LogValue(Url));
 		return false;
 	}
 
@@ -1556,7 +1558,8 @@ void UIOSCleverTapInstance::HandleOnOpenURL(UIApplication* App, NSURL* URL, NSSt
 	FString URLStr{ URL.absoluteString };
 	if (GetSharedURLFilterList().IsFilteredURL(URLStr))
 	{
-		UE_LOG(LogCleverTap, Log, TEXT("URL %s was filtered by shared configuration deep link requirements"), *URLStr);
+		UE_LOG(LogCleverTap, Log, TEXT("URL %s was filtered by shared configuration deep link requirements"),
+			*CleverTapSDK::LogValue(URLStr));
 		return;
 	}
 

@@ -844,6 +844,17 @@ CleverTap.SetLocale(TEXT("fr_FR"));
 
 Exposed in Blueprint under the `CleverTap|System` category.
 
+## Debugging - Player Data in Logs
+
+The plugin's log lines show `<hidden>` in place of player data such as profiles, events, push payloads and deep links. To see the values while debugging, add this to `Config/DefaultEngine.ini`, and remove it before you release:
+
+```ini
+[Core.Log]
+LogCleverTap=Verbose
+```
+
+The native CleverTap SDKs write their own logs. Set how much they log with `DevelopmentLogLevel` and `ShippingLogLevel` in the CleverTap project settings.
+
 ## Product Experiences (Variables)
 
 Product Experiences (PE) Variables let you define named, typed variables in your game code and override their values remotely from the CleverTap dashboard — without a code change or resubmission. Typical uses include tuning gameplay parameters, running A/B tests, and toggling features.

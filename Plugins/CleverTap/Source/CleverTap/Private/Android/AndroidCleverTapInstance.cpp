@@ -10,6 +10,7 @@
 #include "CleverTapInboxParser.h"
 #include "CleverTapLog.h"
 #include "CleverTapLogLevel.h"
+#include "CleverTapLogValue.h"
 #include "CleverTapUtilities.h"
 #include "CleverTapSubsystem.h"
 
@@ -91,7 +92,7 @@ FString UAndroidCleverTapInstance::GetCleverTapId()
 
 void UAndroidCleverTapInstance::OnUserLogin(const FCleverTapProperties& Profile)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("OnUserLogin(Profile=%s)"), *ToDebugString(Profile));
+	UE_LOG(LogCleverTap, Log, TEXT("OnUserLogin(Profile=%s)"), *CleverTapSDK::LogValue(Profile));
 	auto* Env = JNI::GetJNIEnv();
 	if (Env)
 	{
@@ -104,8 +105,8 @@ void UAndroidCleverTapInstance::OnUserLogin(const FCleverTapProperties& Profile)
 void UAndroidCleverTapInstance::OnUserLoginWithCleverTapId(
 	const FCleverTapProperties& Profile, const FString& CleverTapId)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("OnUserLoginWithCleverTapId(Profile=%s, CleverTapId=%s)"), *ToDebugString(Profile),
-		*CleverTapId);
+	UE_LOG(LogCleverTap, Log, TEXT("OnUserLoginWithCleverTapId(Profile=%s, CleverTapId=%s)"),
+		*CleverTapSDK::LogValue(Profile), *CleverTapSDK::LogValue(CleverTapId));
 	auto* Env = JNI::GetJNIEnv();
 	if (Env)
 	{
@@ -117,7 +118,7 @@ void UAndroidCleverTapInstance::OnUserLoginWithCleverTapId(
 
 void UAndroidCleverTapInstance::PushProfile(const FCleverTapProperties& Profile)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("PushProfile(Profile=%s)"), *ToDebugString(Profile));
+	UE_LOG(LogCleverTap, Log, TEXT("PushProfile(Profile=%s)"), *CleverTapSDK::LogValue(Profile));
 	auto* Env = JNI::GetJNIEnv();
 	if (Env)
 	{
@@ -138,7 +139,7 @@ void UAndroidCleverTapInstance::PushEventWithProperties(
 	const FString& EventName, const FCleverTapProperties& EventProperties)
 {
 	UE_LOG(LogCleverTap, Log, TEXT("PushEventWithProperties(EventName=%s, EventProperties=%s)"), *EventName,
-		*ToDebugString(EventProperties));
+		*CleverTapSDK::LogValue(EventProperties));
 	auto* Env = JNI::GetJNIEnv();
 	jobject JavaMap = JNI::ConvertCleverTapPropertiesToJavaMap(Env, EventProperties);
 	JNI::PushEvent(Env, JavaCleverTapInstance, EventName, JavaMap);
@@ -148,8 +149,8 @@ void UAndroidCleverTapInstance::PushEventWithProperties(
 void UAndroidCleverTapInstance::PushChargedEvent(
 	const FCleverTapProperties& ChargeDetails, const TArray<FCleverTapProperties>& Items)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("PushChargedEvent(ChargeDetails=%s, Items=%s)"), *ToDebugString(ChargeDetails),
-		*ToDebugString(Items));
+	UE_LOG(LogCleverTap, Log, TEXT("PushChargedEvent(ChargeDetails=%s, Items=%s)"),
+		*CleverTapSDK::LogValue(ChargeDetails), *CleverTapSDK::LogValue(Items));
 	auto* Env = JNI::GetJNIEnv();
 	jobject JavaDetails = JNI::ConvertCleverTapPropertiesToJavaMap(Env, ChargeDetails);
 	jobject JavaItems = JNI::ConvertArrayOfCleverTapPropertiesToJavaArrayOfMap(Env, Items);
@@ -168,7 +169,7 @@ TOptional<FCleverTapPropertyValue> UAndroidCleverTapInstance::GetProperty(const 
 		MaybeValue = JNI::ConvertJavaObjectToCleverTapPropertyValue(Env, JavaValue);
 		Env->DeleteLocalRef(JavaValue);
 	}
-	UE_LOG(LogCleverTap, Log, TEXT("GetProperty(%s)=%s"), *Key, *ToDebugString(MaybeValue));
+	UE_LOG(LogCleverTap, Log, TEXT("GetProperty(%s)=%s"), *Key, *CleverTapSDK::LogValue(MaybeValue));
 	return MaybeValue;
 }
 
@@ -198,27 +199,27 @@ void UAndroidCleverTapInstance::IncrementFloatValue(const FString& Key, float Am
 
 void UAndroidCleverTapInstance::AddMultiValueForKey(const FString& Key, const FString& Value)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("AddMultiValueForKey(%s, %s)"), *Key, *Value);
+	UE_LOG(LogCleverTap, Log, TEXT("AddMultiValueForKey(%s, %s)"), *Key, *CleverTapSDK::LogValue(Value));
 	JNI::AddMultiValueForKey(JNI::GetJNIEnv(), JavaCleverTapInstance, Key, Value);
 }
 
 void UAndroidCleverTapInstance::AddMultiValuesForKey(const FString& Key, const TArray<FString>& Values)
 {
-	UE_LOG(
-		LogCleverTap, Log, TEXT("AddMultiValuesForKey(%s, %s)"), *Key, *ToDebugString(FCleverTapPropertyValue(Values)));
+	UE_LOG(LogCleverTap, Log, TEXT("AddMultiValuesForKey(%s, %s)"), *Key,
+		*CleverTapSDK::LogValue(FCleverTapPropertyValue(Values)));
 	JNI::AddMultiValuesForKey(JNI::GetJNIEnv(), JavaCleverTapInstance, Key, Values);
 }
 
 void UAndroidCleverTapInstance::RemoveMultiValueForKey(const FString& Key, const FString& Value)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("RemoveMultiValueForKey(%s, %s)"), *Key, *Value);
+	UE_LOG(LogCleverTap, Log, TEXT("RemoveMultiValueForKey(%s, %s)"), *Key, *CleverTapSDK::LogValue(Value));
 	JNI::RemoveMultiValueForKey(JNI::GetJNIEnv(), JavaCleverTapInstance, Key, Value);
 }
 
 void UAndroidCleverTapInstance::RemoveMultiValuesForKey(const FString& Key, const TArray<FString>& Values)
 {
 	UE_LOG(LogCleverTap, Log, TEXT("RemoveMultiValuesForKey(%s, %s)"), *Key,
-		*ToDebugString(FCleverTapPropertyValue(Values)));
+		*CleverTapSDK::LogValue(FCleverTapPropertyValue(Values)));
 	JNI::RemoveMultiValuesForKey(JNI::GetJNIEnv(), JavaCleverTapInstance, Key, Values);
 }
 
@@ -230,8 +231,8 @@ void UAndroidCleverTapInstance::RemoveValueForKey(const FString& Key)
 
 void UAndroidCleverTapInstance::SetMultiValuesForKey(const FString& Key, const TArray<FString> Values)
 {
-	UE_LOG(
-		LogCleverTap, Log, TEXT("SetMultiValuesForKey(%s, %s)"), *Key, *ToDebugString(FCleverTapPropertyValue(Values)));
+	UE_LOG(LogCleverTap, Log, TEXT("SetMultiValuesForKey(%s, %s)"), *Key,
+		*CleverTapSDK::LogValue(FCleverTapPropertyValue(Values)));
 	JNI::SetMultiValuesForKey(JNI::GetJNIEnv(), JavaCleverTapInstance, Key, Values);
 }
 
@@ -333,7 +334,7 @@ void UAndroidCleverTapInstance::BroadcastOnPushPermissionResponse(jlong NativeIn
 
 void UAndroidCleverTapInstance::BroadcastOnPushNotificationClicked(const FCleverTapProperties& NotificationProperties)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("OnPushNotificationClicked(%s)"), *ToDebugString(NotificationProperties));
+	UE_LOG(LogCleverTap, Log, TEXT("OnPushNotificationClicked(%s)"), *CleverTapSDK::LogValue(NotificationProperties));
 	if (bEnableOnPushNotificationClicked == false)
 	{
 		UE_LOG(LogCleverTap, Log,
@@ -398,7 +399,7 @@ void UAndroidCleverTapInstance::RegisterInAppNotificationFilter(
 
 bool UAndroidCleverTapInstance::BeforeShowInAppNotification(jlong NativeInstancePtr, const FCleverTapProperties& Extras)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("BeforeShowInAppNotification(%s)"), *ToDebugString(Extras));
+	UE_LOG(LogCleverTap, Log, TEXT("BeforeShowInAppNotification(%s)"), *CleverTapSDK::LogValue(Extras));
 
 	// this function can be called from any thread at any time, so
 	// we lock the critical section to ensure no instances are created or destroyed,
@@ -418,7 +419,7 @@ bool UAndroidCleverTapInstance::BeforeShowInAppNotification(jlong NativeInstance
 void UAndroidCleverTapInstance::BroadcastOnInAppNotificationShown(
 	jlong NativeInstancePtr, const FCleverTapProperties& Payload)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("OnInAppNotificationShown(%s)"), *ToDebugString(Payload));
+	UE_LOG(LogCleverTap, Log, TEXT("OnInAppNotificationShown(%s)"), *CleverTapSDK::LogValue(Payload));
 	check(IsInGameThread());
 	auto* Instance = CheckedInstancePtr(NativeInstancePtr);
 	if (Instance)
@@ -430,8 +431,8 @@ void UAndroidCleverTapInstance::BroadcastOnInAppNotificationShown(
 void UAndroidCleverTapInstance::BroadcastOnInAppNotificationDismissed(
 	jlong NativeInstancePtr, const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("OnInAppNotificationDismissed(Extras=%s, ActionExtras=%s)"), *ToDebugString(Extras),
-		*ToDebugString(ActionExtras));
+	UE_LOG(LogCleverTap, Log, TEXT("OnInAppNotificationDismissed(Extras=%s, ActionExtras=%s)"),
+		*CleverTapSDK::LogValue(Extras), *CleverTapSDK::LogValue(ActionExtras));
 	check(IsInGameThread());
 	auto* Instance = CheckedInstancePtr(NativeInstancePtr);
 	if (Instance)
@@ -444,7 +445,7 @@ void UAndroidCleverTapInstance::BroadcastOnInAppNotificationButtonClicked(
 	jlong NativeInstancePtr, const FCleverTapProperties& ButtonProperties)
 {
 	UE_LOG(LogCleverTap, Log, TEXT("OnInAppNotificationButtonClicked(ButtonProperties=%s)"),
-		*ToDebugString(ButtonProperties));
+		*CleverTapSDK::LogValue(ButtonProperties));
 	check(IsInGameThread());
 	auto* Instance = CheckedInstancePtr(NativeInstancePtr);
 	if (Instance)
@@ -561,7 +562,7 @@ void UAndroidCleverTapInstance::SetLocale(const FString& Locale)
 
 void UAndroidCleverTapInstance::BroadcastOnOpenUrl(const FString& Url)
 {
-	UE_LOG(LogCleverTap, Log, TEXT("OnOpenUrl(%s)"), *Url);
+	UE_LOG(LogCleverTap, Log, TEXT("OnOpenUrl(%s)"), *CleverTapSDK::LogValue(Url));
 	for (auto& Instance : Instances)
 	{
 		Instance->OnOpenUrl.Broadcast(Url);
