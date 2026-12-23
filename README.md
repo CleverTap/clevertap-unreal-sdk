@@ -330,6 +330,32 @@ CleverTap.SetForegroundPushMode(ECleverTapForegroundPushMode::ShowBanner);
 
 The choice lasts until the app is restarted. iOS only; it does nothing on Android and in the Editor.
 
+#### iOS - Rich push (images, GIFs, video) and push templates
+iOS needs app extensions to show images and video in a push, or CleverTap push templates such as carousels. Unreal can't build app extensions, so the plugin comes with a script that adds them to your packaged game. No engine changes are needed.
+
+After packaging for iOS, run this on your Mac:
+```bash
+python3 Plugins/CleverTap/Scripts/add_ios_push_extensions.py path/to/MyGame.ipa
+```
+
+It builds the extensions, adds them, and signs the `.ipa` again with the certificate Unreal signed it with. Install or upload that `.ipa` as usual.
+
+| Option | What it does |
+|--------|--------------|
+| *(none)* | Adds both extensions: `CleverTapNotificationService` (images, GIFs, video, audio) and `CleverTapNotificationContent` (push templates). |
+| `--no-rich-push` | Leaves out `CleverTapNotificationService`. |
+| `--no-templates` | Leaves out `CleverTapNotificationContent`. |
+| `--record-impressions` | Records a Notification Viewed event when a push arrives. |
+| `--output FILE` | Writes a new `.ipa` instead of replacing the original. |
+| `--service-profile FILE`, `--content-profile FILE` | The provisioning profile for each extension. By default the script picks a matching one from the profiles installed on your Mac. |
+
+Before you ship:
+- Run the script after every packaging. **Launch** and **Quick Launch** from the editor install the game without the extensions.
+- Each extension needs its own App ID and provisioning profile: `<your bundle ID>.CleverTapNotificationService` and `<your bundle ID>.CleverTapNotificationContent`. The profiles must be of the same type (development, ad hoc or App Store) and contain the same certificate as your game's profile. For development builds, a wildcard (`*`) profile works too.
+- The extensions need iOS 15 or higher, and Xcode on the Mac that runs the script.
+- The push must have the mutable-content flag for images and video, and the category `CTNotification` for push templates.
+- `--record-impressions` can't be used with custom CleverTap IDs (`bUseCustomCleverTapId=True`). The extension runs apart from the game and doesn't know which player is logged in, so when several players share a device, a push may be counted for the wrong one.
+
 #### iOS - Optional Engine changes for Push Notifications that launch the App
 On Windows, a patch program equivalent can be installed using winget.
 ```powershell
@@ -341,29 +367,6 @@ If you're App isn't in the foreground or background then Unreal will not forward
 ```bash
 UnrealEngine % patch -p1 -u -i /path/to/CleverTapSample/EnginePatches/iOSSavedRemoteNotifications.patch
 ```
-
-##### iOS Engine Patch - Rich Push Notification Support
-[Rich Push Notifications](https://developer.clevertap.com/docs/rich-push-notifications) require a [Notification Service
-Extension](https://developer.apple.com/reference/usernotifications/unnotificationserviceextension). Unfortunately
-Unreal Engine doesn't support app extensions without modification to its build process. An example patch that adds
-support for app extensions can be found in the
-[EnginePatches/UE4.27_ExtensionSupport.patch](EnginePatches/UE4.27_ExtensionSupport.patch) patch file. This can
-be applied in the Unreal root directory using the linux patch command.
-```bash
-UnrealEngine % patch -p1 -u -i /path/to/CleverTapSample/EnginePatches/UE4.27_ExtensionSupport.patch
-```
-
-Once patched, the extension located at [Plugins/CleverTap/Source/ThirdParty/IOS/Extensions/CTNotificationService](Plugins/CleverTap/Source/ThirdParty/IOS/Extensions/CTNotificationService) will be included in the build. A custom signing provision can be specified for the extension via changes to the `Config/DefaultEngine.ini` file.
-```ini
-[/Script/IOSRuntimeSettings.IOSRuntimeSettings]
-MobileProvision_CTNotificationService=YourProvisioning.mobileprovision
-```
-Please make sure the specified .mobileprovision file is installed before building.
-
-> [!NOTE]
-> This engine patch adds support for arbitrary app extensions located in `{ProjectFolder}/Build/IOS/Extensions` or any
-> `{ProjectFolder}/Plugins/{PluginNameHere}/Source/ThirdParty/IOS/Extensions` folders. It only supports UE4.27 and has
-> only been tested against the CTNotificationService extension provided here.
 
 ### Enabling OnPushNotificationClicked
 After setting up your shared CleverTap instance the `OnPushNotificationClicked` delegate can be enabled by calling `EnableOnPushNotificationClicked()`. On iOS, if the engine patch has been applied for push notifications that launch the app then this can trigger attempting to broadcast the push notification that launched the app. Therefore a delegate listener should be added before calling `EnableOnPushNotificationClicked()`.

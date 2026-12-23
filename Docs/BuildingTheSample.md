@@ -28,13 +28,10 @@ Start](https://dev.epicgames.com/documentation/en-us/unreal-engine/ios-quick-sta
 4.27 and
 [Provisioning Profiles and Signing Certificates](https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-ios-tvos-and-ipados-provisioning-profiles-and-signing-certificates-for-unreal-engine-projects). Ensure that Push Notifications are enabled under your provisioning profile capabilities.
 ### Engine Patches for iOS
-Apply `EnginePatches/iOSSavedRemoteNotifications.patch` and `EnginePatches/UE4.27_ExtensionSupport.patch` for full
-CleverTap In-App/Push Notification support. The CTNotificationService app extension uses an app ID in the format of
-`YOUR_APP_BUNDLE_ID.CTNotificationService` where `YOUR_APP_BUNDLE_ID` is the same app ID used for the main app. If you need a different signing certificate for this app ID you can set one in `Config/DefaultEngine.ini`.
-```ini
-[/Script/IOSRuntimeSettings.IOSRuntimeSettings]
-MobileProvision_CTNotificationService=CleverTap_Sample_App_Services_Provisioning.mobileprovision
-```
+Apply `EnginePatches/iOSSavedRemoteNotifications.patch` so that pushes that launch the app reach CleverTap.
+
+Images, video and push templates in a push don't need an engine patch: see
+[Rich push and push templates](../README.md#ios---rich-push-images-gifs-video-and-push-templates).
 
 # Building
 ## Building for Android
@@ -55,7 +52,6 @@ git clone --depth 1 https://github.com/CleverTap/clevertap-unreal-sdk.git Clever
 git checkout -b ue4.27-clevertap
 echo "CleverTapSample" >> .gitignore
 patch -p1 -u -i ./CleverTapSample/EnginePatches/iOSSavedRemoteNotifications.patch
-patch -p1 -u -i ./CleverTapSample/EnginePatches/UE4.27_ExtensionSupport.patch
 git commit -m "Unreal 4.27 Changes for CleverTap"
 ./Engine/Build/BatchFiles/Mac/Build.sh -Mode=Build CleverTapSampleEditor Mac Development
 
