@@ -12,6 +12,7 @@ The bundle ID, versions, signing identity and CleverTap account all come from th
 """
 
 import argparse
+import ctypes
 import datetime
 import hashlib
 import os
@@ -67,8 +68,14 @@ def version_tuple(version):
 # --- Signing -------------------------------------------------------------------------------------------------------
 
 
-def decode_profile(path):
-    return plistlib.loads(run("security", "cms", "-D", "-i", path))
+def read_profile(path):
+    """The profile's bytes and its decoded contents. The same bytes are checked and embedded."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError as error:
+        raise Failure("Can't read the provisioning profile %s: %s" % (path, error.strerror))
+    return data, plistlib.loads(run("security", "cms", "-D", input=data))
 
 
 def profile_kind(profile):
@@ -111,11 +118,11 @@ def profile_problem(profile, app_id, app_profile, certificate):
 
 def find_profile(app_id, app_profile, certificate, explicit):
     if explicit:
-        profile = decode_profile(explicit)
+        data, profile = read_profile(explicit)
         problem = profile_problem(profile, app_id, app_profile, certificate)
         if problem:
             raise Failure("The provisioning profile %s %s." % (explicit, problem))
-        return explicit, profile
+        return data, profile
 
     found = []
     rejected = []
@@ -125,13 +132,13 @@ def find_profile(app_id, app_profile, certificate, explicit):
                 continue
             path = os.path.join(folder, name)
             try:
-                profile = decode_profile(path)
+                data, profile = read_profile(path)
             except Failure:
                 continue
             exact = profile["Entitlements"].get("application-identifier") == app_id
             problem = profile_problem(profile, app_id, app_profile, certificate)
             if problem is None:
-                found.append((exact, profile["ExpirationDate"], path, profile))
+                found.append((exact, profile["ExpirationDate"], data, profile))
             elif exact:
                 rejected.append("\nFound '%s', but it %s." % (profile["Name"], problem))
     if not found:
@@ -143,8 +150,8 @@ def find_profile(app_id, app_profile, certificate, explicit):
             "and double-click it. For development builds a wildcard (*) profile works too.%s"
             % (bundle_id, bundle_id, app_profile["Name"], "".join(rejected))
         )
-    _, _, path, profile = max(found, key=lambda item: item[:2])
-    return path, profile
+    _, _, data, profile = max(found, key=lambda item: item[:2])
+    return data, profile
 
 
 def codesign(path, identity, entitlements=None):
@@ -268,7 +275,7 @@ def process_app(app, options, tmp):
     if identity not in run("security", "find-identity", "-v", "-p", "codesigning").decode():
         raise Failure("The certificate the app is signed with isn't in this Mac's keychain (SHA-1 %s)." % identity)
     app_entitlements = plistlib.loads(run("codesign", "-d", "--entitlements", "-", "--xml", app))
-    app_profile = decode_profile(os.path.join(app, "embedded.mobileprovision"))
+    _, app_profile = read_profile(os.path.join(app, "embedded.mobileprovision"))
     prefix = app_entitlements["application-identifier"][: -len(bundle_id)]
 
     # Find every profile before changing anything
@@ -289,7 +296,8 @@ def process_app(app, options, tmp):
             build_service_extension(appex, app_plist, min_ios, tmp, options.record_impressions)
         else:
             codesign(build_content_extension(appex, app_plist, min_ios, tmp, app), identity)
-        shutil.copy(profiles[name][0], os.path.join(appex, "embedded.mobileprovision"))
+        with open(os.path.join(appex, "embedded.mobileprovision"), "wb") as f:
+            f.write(profiles[name][0])
 
         entitlements = {
             "application-identifier": prefix + bundle_id + "." + name,
@@ -330,19 +338,21 @@ def process_ipa(ipa, output, options, tmp):
         os.replace(staged, output)
 
 
+def swap(path1, path2):
+    """Exchanges two folders in one step, so that both paths exist at every moment, even if the script is stopped."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    RENAME_SWAP = 0x00000002  # <sys/stdio.h>
+    if libc.renamex_np(os.fsencode(path1), os.fsencode(path2), ctypes.c_uint(RENAME_SWAP)) != 0:
+        raise Failure("Can't replace %s: %s. The app wasn't changed." % (path2, os.strerror(ctypes.get_errno())))
+
+
 def process_app_folder(app, options, tmp):
     """Works on a copy next to the app, so that a failure leaves the original as it was."""
     with tempfile.TemporaryDirectory(prefix=".clevertap-push-", dir=os.path.dirname(app)) as staging:
         staged = os.path.join(staging, os.path.basename(app))
         shutil.copytree(app, staged, symlinks=True)
         process_app(staged, options, tmp)
-        original = os.path.join(staging, "original")
-        os.rename(app, original)
-        try:
-            os.rename(staged, app)
-        except OSError:
-            os.rename(original, app)
-            raise
+        swap(staged, app)  # the original is now in the staging folder and is deleted with it
 
 
 def main():
