@@ -3,6 +3,7 @@
 
 #include "CleverTapConfig.h"
 #include "CleverTapLog.h"
+#include "CleverTapLogValue.h"
 
 namespace CleverTapSDK { namespace IOS {
 
@@ -25,7 +26,7 @@ FURLFilterList::FURLFilterList(const UCleverTapConfig& Config)
 
 bool FURLFilterList::IsFilteredURL(const FString& URL) const
 {
-	UE_LOG(LogCleverTap, Log, TEXT("IsFilteredURL(%s)"), *URL);
+	UE_LOG(LogCleverTap, Log, TEXT("IsFilteredURL(%s)"), *CleverTapSDK::LogValue(URL));
 
 	if (Requirements.Num() == 0)
 	{
@@ -54,7 +55,8 @@ bool FURLFilterList::IsFilteredURL(const FString& URL) const
 	if (Scheme.IsEmpty())
 	{
 		UE_LOG(LogCleverTap, Warning,
-			TEXT("IsFilteredURL() - URL '%s' is missing a required scheme:// element and is being filtered"), *URL);
+			TEXT("IsFilteredURL() - URL '%s' is missing a required scheme:// element and is being filtered"),
+			*CleverTapSDK::LogValue(URL));
 		return true;
 	}
 
@@ -77,7 +79,8 @@ bool FURLFilterList::IsFilteredURL(const FString& URL) const
 	const FStringView RemainingPath{ URLView };
 	UE_LOG(LogCleverTap, Log,
 		TEXT("IsFilteredURL() - Matching URL parts {scheme: \"%s\", hostname: \"%s\", prefix: \"%s\"}"),
-		*FString{ Scheme }, *FString{ HostName }, *FString{ RemainingPath });
+		*CleverTapSDK::LogValue(FString{ Scheme }), *CleverTapSDK::LogValue(FString{ HostName }),
+		*CleverTapSDK::LogValue(FString{ RemainingPath }));
 
 	for (const FRequiredParts& Req : Requirements)
 	{
@@ -87,15 +90,15 @@ bool FURLFilterList::IsFilteredURL(const FString& URL) const
 		if (bMeetsSchemeReq && bMeetsHostNameReq && bMeetsPrefixReq)
 		{
 			UE_LOG(LogCleverTap, Log,
-				TEXT("IsFilteredURL() - URL '%s' matches {scheme: \"%s\", hostname: \"%s\", prefix: \"%s\"}"), *URL,
-				*Req.Scheme, *Req.HostName, *Req.PathPrefix);
+				TEXT("IsFilteredURL() - URL '%s' matches {scheme: \"%s\", hostname: \"%s\", prefix: \"%s\"}"),
+				*CleverTapSDK::LogValue(URL), *Req.Scheme, *Req.HostName, *Req.PathPrefix);
 			return false;
 		}
 
 		UE_LOG(LogCleverTap, Log,
 			TEXT(
 				"IsFilteredURL() - URL '%s' does not match requirements {scheme: \"%s\", hostname: \"%s\", prefix: \"%s\"}"),
-			*URL, *Req.Scheme, *Req.HostName, *Req.PathPrefix);
+			*CleverTapSDK::LogValue(URL), *Req.Scheme, *Req.HostName, *Req.PathPrefix);
 	}
 
 	// Requirements were specified and this URL met none of them

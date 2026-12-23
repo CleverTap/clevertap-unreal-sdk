@@ -1,6 +1,7 @@
 // Copyright CleverTap All Rights Reserved.
 #include "NullCleverTapInstance.h"
 
+#include "Async/Async.h"
 #include "CleverTapLog.h"
 #include "CleverTapSubsystem.h"
 #include "CleverTapUtilities.h"
@@ -145,6 +146,22 @@ bool UNullCleverTapInstance::LocalizeAndroidNotificationChannelGroup(const FStri
 	return false;
 }
 
+void UNullCleverTapInstance::SetApplicationIconBadgeNumber(int32 Number)
+{
+	CleverTapSDK::Ignore(Number);
+}
+
+void UNullCleverTapInstance::SetForegroundPushMode(ECleverTapForegroundPushMode Mode)
+{
+	CleverTapSDK::Ignore(Mode);
+}
+
+void UNullCleverTapInstance::GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult)
+{
+	// No notification tray in the Editor; deliver 0 later on the game thread, like the device implementations.
+	AsyncTask(ENamedThreads::GameThread, [OnResult = MoveTemp(OnResult)]() { OnResult(0); });
+}
+
 void UNullCleverTapInstance::RegisterCleverTapUrlHandler(TUniqueFunction<bool(FString, ECleverTapChannel)> UrlHandler)
 {
 	CleverTapSDK::Ignore(UrlHandler);
@@ -158,6 +175,23 @@ void UNullCleverTapInstance::RegisterInAppNotificationFilter(TUniqueFunction<boo
 void UNullCleverTapInstance::DiscardInAppNotifications() {}
 void UNullCleverTapInstance::ResumeInAppNotifications() {}
 void UNullCleverTapInstance::SuspendInAppNotifications() {}
+
+void UNullCleverTapInstance::FetchInApps(TUniqueFunction<void(bool)> OnResult)
+{
+	// No in-apps in the Editor; report failure later on the game thread so callers aren't left waiting.
+	UE_LOG(LogCleverTap, Log, TEXT("FetchInApps is not supported on this platform"));
+	AsyncTask(ENamedThreads::GameThread, [OnResult = MoveTemp(OnResult)]() {
+		if (OnResult)
+		{
+			OnResult(false);
+		}
+	});
+}
+
+void UNullCleverTapInstance::ClearInAppResources(bool bExpiredOnly)
+{
+	CleverTapSDK::Ignore(bExpiredOnly);
+}
 
 void UNullCleverTapInstance::Unmute() {}
 void UNullCleverTapInstance::DismissPipInApp() {}
@@ -182,6 +216,50 @@ void UNullCleverTapInstance::SetNetworkInformationRecording(bool bEnableCollecti
 void UNullCleverTapInstance::SetLocale(const FString& Locale)
 {
 	CleverTapSDK::Ignore(Locale);
+}
+
+// App Inbox: no inbox in the Editor. Getters return 0 / empty; FetchInbox() reports failure (like FetchVariables()).
+void UNullCleverTapInstance::InitializeInbox() {}
+void UNullCleverTapInstance::FetchInbox()
+{
+	OnInboxFetched.Broadcast(false);
+}
+void UNullCleverTapInstance::ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig)
+{
+	CleverTapSDK::Ignore(StyleConfig);
+}
+void UNullCleverTapInstance::DismissAppInbox() {}
+int32 UNullCleverTapInstance::GetInboxMessageCount()
+{
+	return 0;
+}
+int32 UNullCleverTapInstance::GetInboxMessageUnreadCount()
+{
+	return 0;
+}
+void UNullCleverTapInstance::DeleteInboxMessageForID(const FString& MessageId)
+{
+	CleverTapSDK::Ignore(MessageId);
+}
+void UNullCleverTapInstance::DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	CleverTapSDK::Ignore(MessageIds);
+}
+void UNullCleverTapInstance::MarkReadInboxMessageForID(const FString& MessageId)
+{
+	CleverTapSDK::Ignore(MessageId);
+}
+void UNullCleverTapInstance::MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	CleverTapSDK::Ignore(MessageIds);
+}
+void UNullCleverTapInstance::RecordInboxNotificationViewedEventForID(const FString& MessageId)
+{
+	CleverTapSDK::Ignore(MessageId);
+}
+void UNullCleverTapInstance::RecordInboxNotificationClickedEventForID(const FString& MessageId)
+{
+	CleverTapSDK::Ignore(MessageId);
 }
 
 void UNullCleverTapInstance::DefineStringVariable(const FString& Name, const FString& DefaultValue)
@@ -242,3 +320,29 @@ FString UNullCleverTapInstance::GetFileVariablePath(const FString& Name) const
 
 TArray<TMap<FString, FString>> UNullCleverTapInstance::GetVariants()
 	{ return {}; }
+
+// Custom code templates: no in-apps in the Editor, so no context is ever active.
+void UNullCleverTapInstance::SyncCustomTemplates(bool bIsProduction)
+{
+	CleverTapSDK::Ignore(bIsProduction);
+	UE_LOG(LogCleverTap, Log, TEXT("SyncCustomTemplates is not supported on this platform"));
+}
+void UNullCleverTapInstance::CustomTemplateSetPresented(const FString& TemplateName) { CleverTapSDK::Ignore(TemplateName); }
+void UNullCleverTapInstance::CustomTemplateSetDismissed(const FString& TemplateName) { CleverTapSDK::Ignore(TemplateName); }
+void UNullCleverTapInstance::CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); }
+TOptional<FString> UNullCleverTapInstance::CustomTemplateGetString(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+TOptional<bool> UNullCleverTapInstance::CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+TOptional<int64> UNullCleverTapInstance::CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+TOptional<double> UNullCleverTapInstance::CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+FCleverTapProperties UNullCleverTapInstance::CustomTemplateGetDictionary(
+	const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+TOptional<FString> UNullCleverTapInstance::CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName)
+	{ CleverTapSDK::Ignore(TemplateName, ArgName); return {}; }
+FString UNullCleverTapInstance::CustomTemplateDescribe(const FString& TemplateName)
+	{ CleverTapSDK::Ignore(TemplateName); return {}; }

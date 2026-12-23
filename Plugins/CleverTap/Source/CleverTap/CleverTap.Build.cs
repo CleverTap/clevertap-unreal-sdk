@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.IO;
+using System.Text.RegularExpressions;
 using UnrealBuildTool;
 
 public class CleverTap : ModuleRules
@@ -43,6 +44,10 @@ public class CleverTap : ModuleRules
 			PrivateDependencyModuleNames.Add("Settings");
 		}
 		
+		// Plugin version as major * 10000 + minor * 100 + patch (1.5.0 -> 10500), read from CleverTap.uplugin so the
+		// version lives in one place. The platform code registers it with the native SDK via setCustomSdkVersion.
+		PrivateDefinitions.Add("CLEVERTAP_UNREAL_SDK_VERSION=" + ReadPluginVersionCode());
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{
@@ -68,8 +73,34 @@ public class CleverTap : ModuleRules
 			RuntimeDependencies.Add(CleverTapFrameworkPath);
 			RuntimeDependencies.Add(SDWebImageFrameworkPath);
 
+			// Custom code in-app templates: stage <Project>/CleverTap/CustomTemplates/*.json as loose files; the iOS code
+			// reads and registers them before creating the CleverTap instance. (Android: the UPL copies them to assets.)
+			if (Target.ProjectFile != null &&
+				Directory.Exists(Path.Combine(Target.ProjectFile.Directory.FullName, "CleverTap", "CustomTemplates")))
+			{
+				RuntimeDependencies.Add("$(ProjectDir)/CleverTap/CustomTemplates/*.json", StagedFileType.NonUFS);
+			}
+
 			string RelPluginPath = Utils.MakePathRelativeTo(ModuleDirectory, Target.RelativeEnginePath);
 			AdditionalPropertiesForReceipt.Add("IOSPlugin", Path.Combine(RelPluginPath, "CleverTap_IOS_UPL.xml"));
 		}
+	}
+
+	private int ReadPluginVersionCode()
+	{
+		string UpluginPath = Path.Combine(PluginDirectory, "CleverTap.uplugin");
+		Match VersionMatch = Regex.Match(File.ReadAllText(UpluginPath), "\"VersionName\"\\s*:\\s*\"(\\d+)\\.(\\d+)\\.(\\d+)\"");
+		if (!VersionMatch.Success)
+		{
+			throw new BuildException("CleverTap: VersionName in {0} must be major.minor.patch", UpluginPath);
+		}
+		int Major = int.Parse(VersionMatch.Groups[1].Value);
+		int Minor = int.Parse(VersionMatch.Groups[2].Value);
+		int Patch = int.Parse(VersionMatch.Groups[3].Value);
+		if (Minor > 99 || Patch > 99)
+		{
+			throw new BuildException("CleverTap: minor and patch in VersionName must be at most 99 ({0})", UpluginPath);
+		}
+		return Major * 10000 + Minor * 100 + Patch;
 	}
 }

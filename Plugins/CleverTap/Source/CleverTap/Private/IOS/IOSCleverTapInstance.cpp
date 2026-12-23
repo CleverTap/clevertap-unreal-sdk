@@ -5,14 +5,19 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
+#include "Async/Async.h"
 #include "CleverTapConfig.h"
+#include "CleverTapInboxParser.h"
 #include "CleverTapInstance.h"
 #include "CleverTapLog.h"
+#include "CleverTapLogValue.h"
 #include "CleverTapSubsystem.h"
 #include "CleverTapUtilities.h"
 #include "IOS/IOSAppDelegate.h"
 #include "IOS/URLFilterList.h"
 #include "Misc/CoreDelegates.h"
+
+#include <atomic>
 
 #import <CleverTapSDK/CleverTap.h>
 #import <CleverTapSDK/CleverTapInAppNotificationDelegate.h>
@@ -22,6 +27,8 @@
 #import <CleverTapSDK/CTLocalInApp.h>
 #import <CleverTapSDK/CTVar.h>
 #import <CleverTapSDK/CleverTap+CTVar.h>
+#import <CleverTapSDK/CleverTap+Inbox.h>
+#import <CleverTapSDK/CTTemplateContext.h>
 #import <objc/runtime.h>
 #import <UserNotifications/UserNotifications.h>
 
@@ -31,7 +38,7 @@
 // TODO: Not exposed
 @interface CleverTapSDKListener :
 	NSObject <CleverTapInAppNotificationDelegate, CleverTapPushNotificationDelegate,
-		CleverTapURLDelegate /*, CleverTapPushPermissionDelegate*/>
+		CleverTapURLDelegate, CleverTapInboxViewControllerDelegate /*, CleverTapPushPermissionDelegate*/>
 - (instancetype)initWithCppInstance:(UIOSCleverTapInstance*)Instance;
 @end
 
@@ -516,14 +523,13 @@ void EnsurePushNotificationMonitoring()
 	Method OriginalPresentMethod = class_getInstanceMethod(AppDelegateClass, PresentSel);
 	if (OriginalPresentMethod)
 	{
-		UNNotificationPresentationOptions PresentOptions = UNNotificationPresentationOptionNone;
-
+		// What the bIOSPresentPushNotificationsInForeground setting means, used until SetForegroundPushMode is called.
 		const UCleverTapConfig* const DefaultConfig =
 			UCleverTapConfig::StaticClass()->GetDefaultObject<UCleverTapConfig>();
-		if (DefaultConfig && DefaultConfig->bIOSPresentPushNotificationsInForeground)
-		{
-			PresentOptions = UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList;
-		}
+		const ECleverTapForegroundPushMode ConfigMode =
+			(DefaultConfig && DefaultConfig->bIOSPresentPushNotificationsInForeground)
+				? ECleverTapForegroundPushMode::ShowBanner
+				: ECleverTapForegroundPushMode::OpenImmediately;
 
 		const char* OrigMethodArgs = method_getTypeEncoding(OriginalPresentMethod);
 		NSMethodSignature* OrigSig = [NSMethodSignature signatureWithObjCTypes:OrigMethodArgs];
@@ -531,7 +537,24 @@ void EnsurePushNotificationMonitoring()
 
 		id NewPresentBlock = ^(id Obj, UNUserNotificationCenter* Center, UNNotification* Notification,
 			void (^CompletionHandler)(UNNotificationPresentationOptions Options)) {
-		  UIOSCleverTapInstance::HandleWillPresentNotification(Notification.request.content.userInfo);
+		  const ECleverTapForegroundPushMode Mode = UIOSCleverTapInstance::GetForegroundPushMode(ConfigMode);
+		  UNNotificationPresentationOptions PresentOptions = UNNotificationPresentationOptionNone;
+		  switch (Mode)
+		  {
+			  case ECleverTapForegroundPushMode::ShowBanner:
+				  // Shown like a background push; CleverTap handles it when the player taps it.
+				  PresentOptions = UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList |
+								   UNNotificationPresentationOptionBadge | UNNotificationPresentationOptionSound;
+				  break;
+			  case ECleverTapForegroundPushMode::NotificationCenterOnly:
+				  // No banner or sound and nothing opens; the push waits in Notification Center.
+				  PresentOptions = UNNotificationPresentationOptionList | UNNotificationPresentationOptionBadge;
+				  break;
+			  default:
+				  // Handled at once as if tapped (deep link opens, Notification Clicked is recorded), no banner.
+				  UIOSCleverTapInstance::HandleWillPresentNotification(Notification.request.content.userInfo);
+				  break;
+		  }
 
 		  // Forward onto the original implementation, but make the completion handler a no-op
 		  void (^EmptyHandler)(UNNotificationPresentationOptions Options) =
@@ -612,6 +635,129 @@ const CleverTapSDK::IOS::FURLFilterList& GetSharedURLFilterList()
 
 } // namespace
 
+namespace {
+
+// The message JSON with "id" and "isRead" taken from the live message, so they're always current. nil on failure.
+NSDictionary* InboxMessageToDictionary(CleverTapInboxMessage* Message)
+{
+	if (Message == nil || Message.json == nil)
+	{
+		return nil;
+	}
+	NSMutableDictionary* Dict = [[Message.json mutableCopy] autorelease]; // this file is not ARC
+	if (Message.messageId != nil)
+	{
+		Dict[@"id"] = Message.messageId;
+	}
+	Dict[@"isRead"] = @(Message.isRead);
+	return [NSJSONSerialization isValidJSONObject:Dict] ? Dict : nil;
+}
+
+FString JsonObjectToFString(id Object)
+{
+	if (Object == nil || ![NSJSONSerialization isValidJSONObject:Object])
+	{
+		return FString{};
+	}
+	NSError* Error = nil;
+	NSData* Data = [NSJSONSerialization dataWithJSONObject:Object options:0 error:&Error];
+	if (Data == nil || Error != nil)
+	{
+		return FString{};
+	}
+	NSString* String = [[[NSString alloc] initWithData:Data encoding:NSUTF8StringEncoding] autorelease];
+	return String != nil ? FString(String) : FString{};
+}
+
+FString InboxMessageToJsonString(CleverTapInboxMessage* Message)
+{
+	return JsonObjectToFString(InboxMessageToDictionary(Message));
+}
+
+FString InboxMessagesToJsonString(NSArray* Messages)
+{
+	NSMutableArray* Array = [NSMutableArray array];
+	for (id Object in Messages)
+	{
+		if ([Object isKindOfClass:[CleverTapInboxMessage class]])
+		{
+			if (NSDictionary* Dict = InboxMessageToDictionary((CleverTapInboxMessage*)Object))
+			{
+				[Array addObject:Dict];
+			}
+		}
+	}
+	return JsonObjectToFString(Array);
+}
+
+// A style color when its override is on (sRGB, alpha dropped like Android), else nil so the SDK default is kept.
+UIColor* StyleColor(bool bOverride, const FLinearColor& Color)
+{
+	if (!bOverride)
+	{
+		return nil;
+	}
+	const FColor C = Color.ToFColor(true);
+	return [UIColor colorWithRed:C.R / 255.0 green:C.G / 255.0 blue:C.B / 255.0 alpha:1.0];
+}
+
+NSString* NonEmptyNSString(const FString& Value)
+{
+	return Value.IsEmpty() ? nil : Value.GetNSString();
+}
+
+CleverTapInboxStyleConfig* ToInboxStyleConfig(const FCleverTapInboxStyleConfig& Config)
+{
+	CleverTapInboxStyleConfig* Result = [[CleverTapInboxStyleConfig new] autorelease];
+	Result.title = NonEmptyNSString(Config.NavBarTitle);
+	Result.navigationBarTintColor = StyleColor(Config.bOverrideNavBarColor, Config.NavBarColor);
+	Result.navigationTintColor = StyleColor(Config.bOverrideNavBarTitleColor, Config.NavBarTitleColor);
+	Result.backgroundColor = StyleColor(Config.bOverrideBackgroundColor, Config.BackgroundColor);
+	Result.firstTabTitle = NonEmptyNSString(Config.FirstTabTitle);
+	Result.tabSelectedTextColor = StyleColor(Config.bOverrideSelectedTabTextColor, Config.SelectedTabTextColor);
+	Result.tabUnSelectedTextColor = StyleColor(Config.bOverrideUnselectedTabTextColor, Config.UnselectedTabTextColor);
+	Result.tabSelectedBgColor = StyleColor(Config.bOverrideSelectedTabIndicatorColor, Config.SelectedTabIndicatorColor);
+	Result.noMessageViewText = NonEmptyNSString(Config.NoMessageText);
+	Result.noMessageViewTextColor = StyleColor(Config.bOverrideNoMessageTextColor, Config.NoMessageTextColor);
+	if (Config.Tabs.Num() > 0)
+	{
+		NSMutableArray* Tabs = [NSMutableArray array];
+		for (const FString& Tab : Config.Tabs)
+		{
+			if (!Tab.IsEmpty())
+			{
+				[Tabs addObject:Tab.GetNSString()];
+			}
+		}
+		Result.messageTags = Tabs;
+	}
+	// BackButtonColor and TabBackgroundColor are Android-only (no iOS equivalent).
+	return Result;
+}
+
+NSArray<NSString*>* ToNSStringArray(const TArray<FString>& Values)
+{
+	NSMutableArray<NSString*>* Result = [NSMutableArray arrayWithCapacity:Values.Num()];
+	for (const FString& Value : Values)
+	{
+		[Result addObject:Value.GetNSString()];
+	}
+	return Result;
+}
+
+// The view controller currently on top, so the inbox shows above anything else already presented.
+UIViewController* TopViewController()
+{
+	UIViewController* Top = [IOSAppDelegate GetDelegate].IOSController;
+	while (Top != nil && Top.presentedViewController != nil && !Top.presentedViewController.isBeingDismissed)
+	{
+		Top = Top.presentedViewController;
+	}
+	return Top;
+}
+
+} // namespace
+
 @implementation CleverTapSDKListener
 {
 	UIOSCleverTapInstance* CppInstance;
@@ -688,6 +834,32 @@ const CleverTapSDK::IOS::FURLFilterList& GetSharedURLFilterList()
 {
 	AsyncTask(ENamedThreads::GameThread, [Extras = ConvertFromNSDictionary(CustomExtras), Inst = CppInstance]() {
 		Inst->HandleInAppNotificationButtonClicked(Extras);
+	});
+}
+
+// CleverTapInboxViewControllerDelegate (native App Inbox screen)
+
+- (void)messageDidSelect:(CleverTapInboxMessage*)Message atIndex:(int)Index withButtonIndex:(int)ButtonIndex
+{
+	const FString MessageJson = InboxMessageToJsonString(Message);
+	const int32 ContentPageIndex = Index;
+	const int32 Button = ButtonIndex;
+	AsyncTask(ENamedThreads::GameThread, [MessageJson, ContentPageIndex, Button, Inst = CppInstance]() {
+		if (UIOSCleverTapInstance::IsValidInstance(Inst))
+		{
+			Inst->HandleInboxItemClicked(MessageJson, ContentPageIndex, Button);
+		}
+	});
+}
+
+- (void)messageButtonTappedWithCustomExtras:(NSDictionary*)CustomExtras
+{
+	FCleverTapProperties Extras = ConvertFromNSDictionary(CustomExtras ?: @{});
+	AsyncTask(ENamedThreads::GameThread, [Extras = MoveTemp(Extras), Inst = CppInstance]() {
+		if (UIOSCleverTapInstance::IsValidInstance(Inst))
+		{
+			Inst->OnInboxButtonClicked.Broadcast(Extras);
+		}
 	});
 }
 
@@ -802,6 +974,27 @@ UIOSCleverTapInstance::~UIOSCleverTapInstance()
 
 	[SDKListener release];
 	AllInstances.RemoveSingleSwap(this);
+}
+
+// -1 = not set: the bIOSPresentPushNotificationsInForeground setting decides. Written on the game thread, read on the
+// main thread when a push arrives, so it's atomic. Shared by all instances, like the swizzled delegate method.
+static std::atomic<int32> GForegroundPushMode{-1};
+
+ECleverTapForegroundPushMode UIOSCleverTapInstance::GetForegroundPushMode(ECleverTapForegroundPushMode ConfigMode)
+{
+	const int32 Mode = GForegroundPushMode.load();
+	return Mode < 0 ? ConfigMode : static_cast<ECleverTapForegroundPushMode>(Mode);
+}
+
+void UIOSCleverTapInstance::SetForegroundPushMode(ECleverTapForegroundPushMode Mode)
+{
+	if (static_cast<uint8>(Mode) > static_cast<uint8>(ECleverTapForegroundPushMode::NotificationCenterOnly))
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("SetForegroundPushMode: unknown mode %d ignored"), static_cast<int32>(Mode));
+		return;
+	}
+	UE_LOG(LogCleverTap, Log, TEXT("SetForegroundPushMode(%d)"), static_cast<int32>(Mode));
+	GForegroundPushMode.store(static_cast<int32>(Mode));
 }
 
 void UIOSCleverTapInstance::HandleWillPresentNotification(NSDictionary* UserInfo)
@@ -1130,6 +1323,7 @@ void UIOSCleverTapInstance::DiscardInAppNotifications()
 void UIOSCleverTapInstance::ResumeInAppNotifications()
 {
 	check(NativeInstance != nil);
+	EnableCustomTemplateEvents();
 	[NativeInstance resumeInAppNotifications];
 }
 
@@ -1200,6 +1394,54 @@ bool UIOSCleverTapInstance::LocalizeAndroidNotificationChannelGroup(const FStrin
 	return false;
 }
 
+void UIOSCleverTapInstance::SetApplicationIconBadgeNumber(int32 Number)
+{
+	if (Number < 0)
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("SetApplicationIconBadgeNumber: negative value %d ignored"), Number);
+		return;
+	}
+	UE_LOG(LogCleverTap, Log, TEXT("SetApplicationIconBadgeNumber(%d)"), Number);
+	// setBadgeCount: (iOS 16+) replaces UIApplication.applicationIconBadgeNumber, deprecated in iOS 17. Games built
+	// with this plugin can target iOS 15 (the UE 5.2 default), so fall back to the old property there.
+	if (@available(iOS 16.0, *))
+	{
+		[[UNUserNotificationCenter currentNotificationCenter] setBadgeCount:Number
+			withCompletionHandler:^(NSError* Error) {
+				if (Error != nil)
+				{
+					UE_LOG(LogCleverTap, Warning, TEXT("SetApplicationIconBadgeNumber failed: %s"),
+						*FString{ Error.localizedDescription });
+				}
+			}];
+	}
+	else
+	{
+		// UIApplication must be used on the main thread
+		dispatch_async(dispatch_get_main_queue(), ^{
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+			[UIApplication sharedApplication].applicationIconBadgeNumber = Number;
+#pragma clang diagnostic pop
+		});
+	}
+}
+
+void UIOSCleverTapInstance::GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult)
+{
+	// Blocks can only capture copyable C++ objects, so hold the move-only callback in a shared pointer.
+	TSharedPtr<TUniqueFunction<void(int32)>> Callback = MakeShared<TUniqueFunction<void(int32)>>(MoveTemp(OnResult));
+	[[UNUserNotificationCenter currentNotificationCenter]
+		getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification*>* Notifications) {
+			// The completion handler runs on a background queue
+			const int32 Count = static_cast<int32>(Notifications.count);
+			AsyncTask(ENamedThreads::GameThread, [Count, Callback]() {
+				UE_LOG(LogCleverTap, Log, TEXT("GetActiveNotificationCount() = %d"), Count);
+				(*Callback)(Count);
+			});
+		}];
+}
+
 bool UIOSCleverTapInstance::IsRegisteredForPushNotificationClicked() const
 {
 	const uint8 Flags = StateFlags.Load();
@@ -1239,7 +1481,8 @@ bool UIOSCleverTapInstance::HandleUrl(FString Url, ECleverTapChannel Channel)
 {
 	if (GetSharedURLFilterList().IsFilteredURL(Url))
 	{
-		UE_LOG(LogCleverTap, Log, TEXT("URL %s was filtered by shared configuration deep link requirements"), *Url);
+		UE_LOG(LogCleverTap, Log, TEXT("URL %s was filtered by shared configuration deep link requirements"),
+			*CleverTapSDK::LogValue(Url));
 		return false;
 	}
 
@@ -1316,7 +1559,8 @@ void UIOSCleverTapInstance::HandleOnOpenURL(UIApplication* App, NSURL* URL, NSSt
 	FString URLStr{ URL.absoluteString };
 	if (GetSharedURLFilterList().IsFilteredURL(URLStr))
 	{
-		UE_LOG(LogCleverTap, Log, TEXT("URL %s was filtered by shared configuration deep link requirements"), *URLStr);
+		UE_LOG(LogCleverTap, Log, TEXT("URL %s was filtered by shared configuration deep link requirements"),
+			*CleverTapSDK::LogValue(URLStr));
 		return;
 	}
 
@@ -1522,4 +1766,329 @@ TArray<TMap<FString, FString>> UIOSCleverTapInstance::GetVariants()
 		Result.Add(Entry);
 	}
 	return Result;
+}
+
+//==================================================================================================
+// App Inbox
+
+bool UIOSCleverTapInstance::IsValidInstance(const UIOSCleverTapInstance* Instance)
+{
+	check(IsInGameThread());
+	return Instance != nullptr && AllInstances.Contains(Instance);
+}
+
+void UIOSCleverTapInstance::InitializeInbox()
+{
+	check(NativeInstance != nil);
+	UIOSCleverTapInstance* Inst = this;
+	[NativeInstance initializeInboxWithCallback:^(BOOL bSuccess) {
+		const bool bOk = bSuccess ? true : false;
+		AsyncTask(ENamedThreads::GameThread, [Inst, bOk]() {
+			if (IsValidInstance(Inst))
+			{
+				Inst->HandleInboxInitialized(bOk);
+			}
+		});
+	}];
+}
+
+void UIOSCleverTapInstance::HandleInboxInitialized(bool bSuccess)
+{
+	if (!bSuccess)
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("InitializeInbox: the App Inbox couldn't be initialized"));
+		return;
+	}
+	// registerInboxUpdatedBlock adds a block each time it's called, so register once.
+	if (!bInboxUpdatedBlockRegistered)
+	{
+		bInboxUpdatedBlockRegistered = true;
+		UIOSCleverTapInstance* Inst = this;
+		[NativeInstance registerInboxUpdatedBlock:^{
+			AsyncTask(ENamedThreads::GameThread, [Inst]() {
+				if (IsValidInstance(Inst))
+				{
+					Inst->OnInboxMessagesUpdated.Broadcast();
+				}
+			});
+		}];
+	}
+	OnInboxInitialized.Broadcast();
+}
+
+void UIOSCleverTapInstance::HandleInboxItemClicked(const FString& MessageJson, int32 ContentPageIndex, int32 ButtonIndex)
+{
+	BroadcastInboxItemClicked(MessageJson, ContentPageIndex, ButtonIndex);
+}
+
+void UIOSCleverTapInstance::FetchInbox()
+{
+	check(NativeInstance != nil);
+	UIOSCleverTapInstance* Inst = this;
+	[NativeInstance fetchInboxWithCallback:^(BOOL bSuccess) {
+		const bool bOk = bSuccess ? true : false;
+		AsyncTask(ENamedThreads::GameThread, [Inst, bOk]() {
+			if (IsValidInstance(Inst))
+			{
+				Inst->OnInboxFetched.Broadcast(bOk);
+			}
+		});
+	}];
+}
+
+void UIOSCleverTapInstance::ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig)
+{
+	check(NativeInstance != nil);
+	CleverTapInboxStyleConfig* Config = ToInboxStyleConfig(StyleConfig);
+	CleverTap* Native = NativeInstance;
+	CleverTapSDKListener* Delegate = SDKListener;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		CleverTapInboxViewController* InboxController = [Native newInboxViewControllerWithConfig:Config
+																					andDelegate:Delegate];
+		if (InboxController == nil)
+		{
+			UE_LOG(LogCleverTap, Warning, TEXT("ShowAppInbox: the inbox isn't ready; call InitializeInbox() first"));
+			return;
+		}
+		// "new..." returns an owned controller (this file is not ARC): release it on every path.
+		UIViewController* Presenter = TopViewController();
+		if (Presenter == nil)
+		{
+			UE_LOG(LogCleverTap, Warning, TEXT("ShowAppInbox: no view controller to present from"));
+			[InboxController release];
+			return;
+		}
+		UINavigationController* Navigation = [[UINavigationController alloc] initWithRootViewController:InboxController];
+		[InboxController release]; // the navigation controller keeps it
+		[Presenter presentViewController:Navigation animated:YES completion:nil];
+		[Navigation release]; // the presenter keeps it
+	});
+}
+
+void UIOSCleverTapInstance::DismissAppInbox()
+{
+	check(NativeInstance != nil);
+	CleverTap* Native = NativeInstance;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[Native dismissAppInbox];
+	});
+}
+
+int32 UIOSCleverTapInstance::GetInboxMessageCount()
+{
+	check(NativeInstance != nil);
+	return static_cast<int32>(FMath::Max<NSInteger>([NativeInstance getInboxMessageCount], 0));
+}
+
+int32 UIOSCleverTapInstance::GetInboxMessageUnreadCount()
+{
+	check(NativeInstance != nil);
+	return static_cast<int32>(FMath::Max<NSInteger>([NativeInstance getInboxMessageUnreadCount], 0));
+}
+
+FString UIOSCleverTapInstance::GetAllInboxMessagesJson()
+{
+	check(NativeInstance != nil);
+	return InboxMessagesToJsonString([NativeInstance getAllInboxMessages]);
+}
+
+FString UIOSCleverTapInstance::GetUnreadInboxMessagesJson()
+{
+	check(NativeInstance != nil);
+	return InboxMessagesToJsonString([NativeInstance getUnreadInboxMessages]);
+}
+
+FString UIOSCleverTapInstance::GetInboxMessageJsonForId(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	return InboxMessageToJsonString([NativeInstance getInboxMessageForId:MessageId.GetNSString()]);
+}
+
+void UIOSCleverTapInstance::DeleteInboxMessageForID(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	[NativeInstance deleteInboxMessageForID:MessageId.GetNSString()];
+}
+
+void UIOSCleverTapInstance::DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	check(NativeInstance != nil);
+	[NativeInstance deleteInboxMessagesForIDs:ToNSStringArray(MessageIds)];
+}
+
+void UIOSCleverTapInstance::MarkReadInboxMessageForID(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	[NativeInstance markReadInboxMessageForID:MessageId.GetNSString()];
+}
+
+void UIOSCleverTapInstance::MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds)
+{
+	check(NativeInstance != nil);
+	[NativeInstance markReadInboxMessagesForIDs:ToNSStringArray(MessageIds)];
+}
+
+// Same guard as Android: only record events for a message that exists (unknown or deleted IDs are skipped).
+static bool InboxMessageExists(CleverTap* NativeInstance, const FString& MessageId, const TCHAR* EventName)
+{
+	if (!MessageId.IsEmpty() && [NativeInstance getInboxMessageForId:MessageId.GetNSString()] != nil)
+	{
+		return true;
+	}
+	UE_LOG(LogCleverTap, Warning, TEXT("Inbox message not found, %s event not recorded: %s"), EventName, *MessageId);
+	return false;
+}
+
+void UIOSCleverTapInstance::RecordInboxNotificationViewedEventForID(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	if (InboxMessageExists(NativeInstance, MessageId, TEXT("viewed")))
+	{
+		[NativeInstance recordInboxNotificationViewedEventForID:MessageId.GetNSString()];
+	}
+}
+
+void UIOSCleverTapInstance::RecordInboxNotificationClickedEventForID(const FString& MessageId)
+{
+	check(NativeInstance != nil);
+	if (InboxMessageExists(NativeInstance, MessageId, TEXT("clicked")))
+	{
+		[NativeInstance recordInboxNotificationClickedEventForID:MessageId.GetNSString()];
+	}
+}
+
+//==================================================================================================
+// In-app fetch / resources
+
+void UIOSCleverTapInstance::FetchInApps(TUniqueFunction<void(bool)> OnResult)
+{
+	check(NativeInstance != nil);
+	check(IsInGameThread());
+	UE_LOG(LogCleverTap, Log, TEXT("FetchInApps()"));
+	// The SDK keeps only one fetch block: a second fetchInApps: replaces the first block, which then never runs.
+	// So callbacks wait here, and whichever block the SDK runs answers all of them.
+	PendingInAppsFetched.Add(MoveTemp(OnResult));
+	UIOSCleverTapInstance* Self = this;
+	[NativeInstance fetchInApps:^(BOOL bSuccess) {
+		const bool bOk = bSuccess ? true : false;
+		AsyncTask(ENamedThreads::GameThread, [Self, bOk]() {
+			if (!UIOSCleverTapInstance::IsValidInstance(Self))
+			{
+				return;
+			}
+			TArray<TUniqueFunction<void(bool)>> Answered = MoveTemp(Self->PendingInAppsFetched);
+			Self->PendingInAppsFetched.Reset();
+			UE_LOG(LogCleverTap, Log, TEXT("FetchInApps(): %s (%d waiting)"), bOk ? TEXT("success") : TEXT("failed"),
+				Answered.Num());
+			for (TUniqueFunction<void(bool)>& Callback : Answered)
+			{
+				if (Callback)
+				{
+					Callback(bOk);
+				}
+			}
+		});
+	}];
+}
+
+void UIOSCleverTapInstance::ClearInAppResources(bool bExpiredOnly)
+{
+	check(NativeInstance != nil);
+	UE_LOG(LogCleverTap, Log, TEXT("ClearInAppResources(%s)"), bExpiredOnly ? TEXT("expired only") : TEXT("all"));
+	[NativeInstance clearInAppResources:bExpiredOnly ? YES : NO];
+}
+
+// Custom code templates. Every call looks up the native context that is active for the name; nil = not active.
+
+static CTTemplateContext* ActiveTemplateContext(CleverTap* NativeInstance, const FString& TemplateName)
+{
+	CTTemplateContext* Context = NativeInstance ? [NativeInstance activeContextForTemplate:TemplateName.GetNSString()] : nil;
+	if (Context == nil)
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("Custom template '%s' is not currently active"), *TemplateName);
+	}
+	return Context;
+}
+
+static NSNumber* TemplateNumberArg(CleverTap* NativeInstance, const FString& TemplateName, const FString& ArgName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	id Value = Context ? [Context numberNamed:ArgName.GetNSString()] : nil;
+	return [Value isKindOfClass:[NSNumber class]] ? (NSNumber*)Value : nil;
+}
+
+void UIOSCleverTapInstance::SyncCustomTemplates(bool bIsProduction)
+{
+	UE_LOG(LogCleverTap, Log, TEXT("SyncCustomTemplates(bIsProduction=%s)"), bIsProduction ? TEXT("true") : TEXT("false"));
+	[NativeInstance syncCustomTemplates:bIsProduction ? YES : NO];
+}
+
+void UIOSCleverTapInstance::CustomTemplateSetPresented(const FString& TemplateName)
+{
+	[ActiveTemplateContext(NativeInstance, TemplateName) presented];
+}
+
+void UIOSCleverTapInstance::CustomTemplateSetDismissed(const FString& TemplateName)
+{
+	[ActiveTemplateContext(NativeInstance, TemplateName) dismissed];
+}
+
+void UIOSCleverTapInstance::CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName)
+{
+	[ActiveTemplateContext(NativeInstance, TemplateName) triggerActionNamed:ArgName.GetNSString()];
+}
+
+TOptional<FString> UIOSCleverTapInstance::CustomTemplateGetString(const FString& TemplateName, const FString& ArgName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	id Value = Context ? [Context stringNamed:ArgName.GetNSString()] : nil;
+	if (![Value isKindOfClass:[NSString class]])
+	{
+		return {};
+	}
+	return FString((NSString*)Value);
+}
+
+TOptional<bool> UIOSCleverTapInstance::CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName)
+{
+	NSNumber* Value = TemplateNumberArg(NativeInstance, TemplateName, ArgName);
+	return Value ? TOptional<bool>(Value.boolValue == YES) : TOptional<bool>();
+}
+
+TOptional<int64> UIOSCleverTapInstance::CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName)
+{
+	NSNumber* Value = TemplateNumberArg(NativeInstance, TemplateName, ArgName);
+	return Value ? TOptional<int64>(static_cast<int64>(Value.longLongValue)) : TOptional<int64>();
+}
+
+TOptional<double> UIOSCleverTapInstance::CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName)
+{
+	NSNumber* Value = TemplateNumberArg(NativeInstance, TemplateName, ArgName);
+	return Value ? TOptional<double>(Value.doubleValue) : TOptional<double>();
+}
+
+FCleverTapProperties UIOSCleverTapInstance::CustomTemplateGetDictionary(
+	const FString& TemplateName, const FString& ArgName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	NSDictionary* Dict = Context ? [Context dictionaryNamed:ArgName.GetNSString()] : nil;
+	return ConvertFromNSDictionary(Dict); // nested objects become "group.key" keys
+}
+
+TOptional<FString> UIOSCleverTapInstance::CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	// The SDK returns the argument whatever its type is
+	id Path = Context ? [Context fileNamed:ArgName.GetNSString()] : nil;
+	if (![Path isKindOfClass:[NSString class]])
+	{
+		return {};
+	}
+	return FString((NSString*)Path);
+}
+
+FString UIOSCleverTapInstance::CustomTemplateDescribe(const FString& TemplateName)
+{
+	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
+	return Context ? FString(Context.debugDescription) : FString{}; // description is only the object address
 }

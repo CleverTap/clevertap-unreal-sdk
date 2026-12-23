@@ -1,1 +1,1 @@
-Plugins/CleverTap/Source/ThirdParty/IOS/Extensions/CTNotificationService/CTNotificationServiceExtension.h
+../CTNotificationServiceExtension.h

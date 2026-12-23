@@ -3,6 +3,7 @@
 
 #include "CleverTapSample.h"
 #include "CleverTapSubsystem.h"
+#include "Containers/Ticker.h"
 #include "CppDemonstrationSaveGame.h"
 #include "Engine.h"
 #include "Kismet/GameplayStatics.h"
@@ -14,6 +15,7 @@
 #include "ViewModels/CppProfileTabViewModel.h"
 #include "ViewModels/CppUserProfileViewModel.h"
 #include "CleverTapGameEvents.h"
+#include "InGameInboxWidget.h"
 
 namespace {
 const FString SAVE_GAME_SLOT_NAME = TEXT("CppSaveState");
@@ -70,6 +72,17 @@ void ACppDemonstrationHUD::BeginPlay()
 	check(CleverTapSys->IsSharedInstanceInitialized());
 
 	LocalizeAndroidNotificationChannels();
+
+	// App Inbox QA: log the inbox callbacks (the App Inbox tab's Initialize button calls CallInitializeInbox)
+	UCleverTapInstance& CleverTapInst = CleverTapSys->SharedInstance();
+	CleverTapInst.OnInboxInitialized.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleInboxInitialized);
+	CleverTapInst.OnInboxItemClicked.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleInboxItemClicked);
+	CleverTapInst.OnInboxButtonClicked.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleInboxButtonClicked);
+
+	// Custom code templates QA: bound before the main menu resumes in-app notifications
+	CleverTapInst.OnCustomTemplatePresent.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleCustomTemplatePresent);
+	CleverTapInst.OnCustomFunctionPresent.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleCustomTemplatePresent);
+	CleverTapInst.OnCustomTemplateClose.AddUniqueDynamic(this, &ACppDemonstrationHUD::HandleCustomTemplateClose);
 
 	Super::BeginPlay();
 
@@ -466,6 +479,210 @@ void ACppDemonstrationHUD::CallSetLocale() // static
 	CleverTapInst.PushEventWithProperties(TEXT("Locale Test"), Props);
 
 	UE_LOG(LogCleverTapSample, Display, TEXT("[Locale] SetLocale(%s) called, 'Locale Test' event sent"), *Locale);
+}
+
+namespace
+{
+	// On-screen counterpart of the Unity sample's toast
+	void ShowQAMessage(const FString& Message)
+	{
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Green, Message);
+		}
+	}
+}
+
+// Needs bUseCustomCleverTapId=True in DefaultEngine.ini, otherwise the native SDKs ignore the ID
+void ACppDemonstrationHUD::CallLoginWithCustomCleverTapId() // static
+{
+	// Each tap starts a new login; a check left over from an earlier tap must not report on this one.
+	static int32 LoginGeneration = 0;
+	const int32 ThisGeneration = ++LoginGeneration;
+
+	const FString CleverTapId = TEXT("player_") + FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8).ToLower();
+	FCleverTapProperties Profile;
+	Profile.Map.Add(TEXT("Identity"), CleverTapId);
+
+	auto& CleverTapInst = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTapInst.OnUserLoginWithCleverTapId(Profile, CleverTapId);
+
+	UE_LOG(LogCleverTapSample, Display, TEXT("[CustomId] OnUserLogin with CleverTap ID %s called"), *CleverTapId);
+	ShowQAMessage(FString::Printf(TEXT("Logging in as %s"), *CleverTapId));
+
+	// The profile switch is async, so wait before reading the ID back. The native SDKs store a custom ID with a
+	// prefix: "__h" on Android, "-h" on iOS.
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([CleverTapId, ThisGeneration](float) {
+		if (ThisGeneration != LoginGeneration)
+		{
+			return false; // a newer login started; its own check will report
+		}
+		auto& Inst = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+		const FString CurrentId = Inst.GetCleverTapId();
+		const bool bMatches = CurrentId == CleverTapId || CurrentId == TEXT("__h") + CleverTapId
+			|| CurrentId == TEXT("-h") + CleverTapId;
+		UE_LOG(LogCleverTapSample, Display, TEXT("[CustomId] GetCleverTapId() = %s (expected %s with optional __h/-h prefix)"),
+			*CurrentId, *CleverTapId);
+		ShowQAMessage(bMatches ? FString::Printf(TEXT("CleverTap ID is %s"), *CurrentId)
+							   : FString::Printf(TEXT("CleverTap ID is %s, not %s"), *CurrentId, *CleverTapId));
+		return false; // run once
+	}), 2.f);
+}
+
+// Send a few pushes and leave them in the tray, then tap; dismiss some and tap again
+void ACppDemonstrationHUD::CallGetActiveNotificationCount() // static
+{
+	auto& CleverTapInst = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTapInst.GetActiveNotificationCount([](int32 Count) {
+		UE_LOG(LogCleverTapSample, Display, TEXT("[NotificationCount] %d notification(s) in the tray"), Count);
+		ShowQAMessage(FString::Printf(TEXT("%d notification(s) in the tray"), Count));
+	});
+}
+
+// Same as Unity's SDKPanel.CallCycleForegroundPushMode: OpenImmediately -> ShowBanner -> NotificationCenterOnly -> ...
+void ACppDemonstrationHUD::CallCycleForegroundPushMode() // static
+{
+	static ECleverTapForegroundPushMode Mode = ECleverTapForegroundPushMode::OpenImmediately;
+	Mode = static_cast<ECleverTapForegroundPushMode>((static_cast<uint8>(Mode) + 1) % 3);
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().SetForegroundPushMode(Mode);
+	const FString Name = StaticEnum<ECleverTapForegroundPushMode>()->GetNameStringByValue(static_cast<int64>(Mode));
+	UE_LOG(LogCleverTapSample, Display, TEXT("[ForegroundPush] Mode set to %s"), *Name);
+	ShowQAMessage(FString::Printf(TEXT("Foreground push: %s"), *Name));
+}
+
+namespace
+{
+// App Inbox QA, same flow as Unity's CTExample AppInbox.cs: "Initialize" first; "Show Inbox" before that waits and
+// opens when the inbox is ready; "Show In-Game Inbox" (Unity: "Show Unity App Inbox") needs it to be ready.
+bool bInboxReady = false;
+bool bShowNativeInboxWhenReady = false;
+
+void OpenNativeInbox()
+{
+	UCleverTapInstance& CleverTapInst = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	// Same style as Unity's CTExample "Show Inbox" (shared with the in-game inbox)
+	const FCleverTapInboxStyleConfig Style = UInGameInboxWidget::SampleInboxStyle();
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] ShowAppInbox, %d message(s), %d unread"),
+		CleverTapInst.GetInboxMessageCount(), CleverTapInst.GetInboxMessageUnreadCount());
+	CleverTapInst.ShowAppInbox(Style);
+}
+} // namespace
+
+void ACppDemonstrationHUD::CallInitializeInbox() // static
+{
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] InitializeInbox"));
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().InitializeInbox();
+}
+
+void ACppDemonstrationHUD::CallShowAppInbox() // static
+{
+	if (!bInboxReady)
+	{
+		UE_LOG(LogCleverTapSample, Warning, TEXT("[AppInbox] Inbox not initialized."));
+		ShowQAMessage(TEXT("Inbox not initialized. Tap Initialize; it opens when ready."));
+		bShowNativeInboxWhenReady = true;
+		return;
+	}
+	OpenNativeInbox();
+}
+
+void ACppDemonstrationHUD::CallShowInGameInbox() // static
+{
+#if PLATFORM_ANDROID || PLATFORM_IOS
+	if (!bInboxReady)
+	{
+		UE_LOG(LogCleverTapSample, Warning, TEXT("[AppInbox] Inbox not initialized."));
+		ShowQAMessage(TEXT("Inbox not initialized. Tap Initialize first."));
+		return;
+	}
+#endif
+	// In the Editor there's no inbox (null instance); the empty inbox still opens so its layout can be checked.
+	UWorld* World = GEngine->GameViewport ? GEngine->GameViewport->GetWorld() : nullptr;
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] Showing the in-game inbox"));
+	UInGameInboxWidget::Show(World);
+}
+
+void ACppDemonstrationHUD::HandleInboxInitialized()
+{
+	bInboxReady = true;
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] OnInboxInitialized"));
+	ShowQAMessage(TEXT("On CleverTap Inbox Initialize")); // Unity's toast text
+	if (bShowNativeInboxWhenReady)
+	{
+		bShowNativeInboxWhenReady = false;
+		OpenNativeInbox();
+	}
+}
+
+void ACppDemonstrationHUD::HandleInboxItemClicked(
+	const FCleverTapInboxMessage& Message, int32 ContentPageIndex, int32 ButtonIndex)
+{
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] OnInboxItemClicked: id=%s page=%d button=%d"), *Message.MessageId,
+		ContentPageIndex, ButtonIndex);
+	ShowQAMessage(FString::Printf(TEXT("Inbox item clicked (page %d, button %d)"), ContentPageIndex, ButtonIndex));
+}
+
+void ACppDemonstrationHUD::HandleInboxButtonClicked(const FCleverTapProperties& CustomExtras)
+{
+	UE_LOG(LogCleverTapSample, Display, TEXT("[AppInbox] OnInboxButtonClicked: %s"), *ToDebugString(CustomExtras));
+	ShowQAMessage(TEXT("Inbox button clicked: ") + ToDebugString(CustomExtras));
+}
+
+void ACppDemonstrationHUD::CallFetchInApps() // static
+{
+	UE_LOG(LogCleverTapSample, Display, TEXT("[InApps] FetchInApps called"));
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().FetchInApps([](bool bSuccess) {
+		UE_LOG(LogCleverTapSample, Display, TEXT("[InApps] FetchInApps: %s"), bSuccess ? TEXT("success") : TEXT("failed"));
+		ShowQAMessage(FString::Printf(TEXT("In-apps fetched: %s"), bSuccess ? TEXT("success") : TEXT("failed")));
+	});
+}
+
+void ACppDemonstrationHUD::CallClearInAppResources() // static
+{
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().ClearInAppResources(false);
+	UE_LOG(LogCleverTapSample, Display, TEXT("[InApps] ClearInAppResources(all) called"));
+	ShowQAMessage(TEXT("In-app files cleared"));
+}
+
+void ACppDemonstrationHUD::CallSyncCustomTemplates() // static
+{
+	GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().SyncCustomTemplates();
+	UE_LOG(LogCleverTapSample, Display, TEXT("[CustomTemplates] SyncCustomTemplates called"));
+	ShowQAMessage(TEXT("Custom templates synced (check the dashboard)"));
+}
+
+// QA stand-in for a game's own popup: show the arguments for 5 seconds, then close. A real game would open its UI,
+// call SetPresented() once it is visible and SetDismissed() when the player closes it (or TriggerAction for a button).
+void ACppDemonstrationHUD::HandleCustomTemplatePresent(UCleverTapTemplateContext* Context)
+{
+	if (!Context)
+	{
+		return;
+	}
+	const FString Kind = Context->bIsFunction ? TEXT("Custom Function") : TEXT("Custom Template");
+	UE_LOG(LogCleverTapSample, Display, TEXT("[CustomTemplates] %s present: %s"), *Kind, *Context->Describe());
+	ShowQAMessage(FString::Printf(TEXT("%s: %s"), *Kind, *Context->TemplateName));
+	Context->SetPresented();
+
+	TWeakObjectPtr<UCleverTapTemplateContext> WeakContext(Context);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakContext](float) {
+		if (UCleverTapTemplateContext* Ctx = WeakContext.Get(); Ctx && Ctx->IsActive())
+		{
+			UE_LOG(LogCleverTapSample, Display, TEXT("[CustomTemplates] Dismissing %s"), *Ctx->TemplateName);
+			Ctx->SetDismissed();
+		}
+		return false; // one shot
+	}), 5.0f);
+}
+
+void ACppDemonstrationHUD::HandleCustomTemplateClose(UCleverTapTemplateContext* Context)
+{
+	if (!Context)
+	{
+		return;
+	}
+	UE_LOG(LogCleverTapSample, Display, TEXT("[CustomTemplates] Custom Template close: %s"), *Context->TemplateName);
+	Context->SetDismissed();
 }
 
 void ACppDemonstrationHUD::LocalizeAndroidNotificationChannels()

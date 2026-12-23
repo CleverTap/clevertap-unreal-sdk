@@ -26,6 +26,8 @@ public:
   CreateFromNativeInstance(CleverTap *NativeInstance);
 
   static void HandleWillPresentNotification(NSDictionary *UserInfo);
+  // The SetForegroundPushMode choice, or ConfigMode (from bIOSPresentPushNotificationsInForeground) if none was made.
+  static ECleverTapForegroundPushMode GetForegroundPushMode(ECleverTapForegroundPushMode ConfigMode);
   static void HandleDidReceiveNotificationResponse(NSDictionary *UserInfo);
   static void HandleRemoteNotificationToken(NSData *DeviceToken);
 
@@ -39,6 +41,10 @@ public:
   void HandlePushNotificationTapped(const FCleverTapProperties &Extras);
   bool HandleUrl(FString Url, ECleverTapChannel Channel);
   void SetPushToken(const TArray<uint8> &Token);
+  void HandleInboxInitialized(bool bSuccess);
+  void HandleInboxItemClicked(const FString &MessageJson, int32 ContentPageIndex,
+                              int32 ButtonIndex);
+  static bool IsValidInstance(const UIOSCleverTapInstance *Instance);
   bool ShouldShowInAppNotification(const FCleverTapProperties &Extras) const;
 
   // <UCleverTapInstance>
@@ -90,6 +96,19 @@ public:
   void DiscardInAppNotifications() override;
   void ResumeInAppNotifications() override;
   void SuspendInAppNotifications() override;
+  void FetchInApps(TUniqueFunction<void(bool)> OnResult) override;
+  void ClearInAppResources(bool bExpiredOnly) override;
+  void SyncCustomTemplates(bool bIsProduction) override;
+  void CustomTemplateSetPresented(const FString& TemplateName) override;
+  void CustomTemplateSetDismissed(const FString& TemplateName) override;
+  void CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<FString> CustomTemplateGetString(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<bool> CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<int64> CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<double> CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName) override;
+  FCleverTapProperties CustomTemplateGetDictionary(const FString& TemplateName, const FString& ArgName) override;
+  TOptional<FString> CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName) override;
+  FString CustomTemplateDescribe(const FString& TemplateName) override;
 
   void Unmute() override;
   void DismissPipInApp() override;
@@ -105,6 +124,9 @@ public:
                                      const FText &ChannelDescription) override;
   bool LocalizeAndroidNotificationChannelGroup(const FString &GroupID,
                                                const FText &GroupName) override;
+  void SetApplicationIconBadgeNumber(int32 Number) override;
+  void SetForegroundPushMode(ECleverTapForegroundPushMode Mode) override;
+  void GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult) override;
   // </UCleverTapInstance>
 	
 	//Product Experience
@@ -127,6 +149,24 @@ public:
 	TMap<FString, FString> GetStringMapVariable(const FString& Name, const TMap<FString, FString>& DefaultValue) const override;
 	FString GetFileVariablePath(const FString& Name) const override;
 	TArray<TMap<FString, FString>> GetVariants() override;
+
+	void InitializeInbox() override;
+	void FetchInbox() override;
+	void ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig) override;
+	void DismissAppInbox() override;
+	int32 GetInboxMessageCount() override;
+	int32 GetInboxMessageUnreadCount() override;
+	void DeleteInboxMessageForID(const FString& MessageId) override;
+	void DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds) override;
+	void MarkReadInboxMessageForID(const FString& MessageId) override;
+	void MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds) override;
+	void RecordInboxNotificationViewedEventForID(const FString& MessageId) override;
+	void RecordInboxNotificationClickedEventForID(const FString& MessageId) override;
+
+protected:
+	FString GetAllInboxMessagesJson() override;
+	FString GetUnreadInboxMessagesJson() override;
+	FString GetInboxMessageJsonForId(const FString& MessageId) override;
 
 private:
   bool IsRegisteredForPushNotificationClicked() const;
@@ -151,4 +191,7 @@ private:
   static TArray<UIOSCleverTapInstance *> AllInstances;
   NSMutableDictionary<NSString*, CTVar*>* Variables;
   TAtomic<bool> bVariablesChangedRegistered{false};
+  // FetchInApps() callbacks waiting for the SDK (game thread only). The SDK keeps one block, so all are answered together.
+  TArray<TUniqueFunction<void(bool)>> PendingInAppsFetched;
+  bool bInboxUpdatedBlockRegistered = false;
 };

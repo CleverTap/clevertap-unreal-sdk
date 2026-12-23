@@ -1,8 +1,10 @@
 // Copyright CleverTap All Rights Reserved.
 #pragma once
 
+#include "CleverTapInbox.h"
 #include "CleverTapProperties.h"
 #include "CleverTapPushPrimerConfig.h"
+#include "CleverTapTemplateContext.h"
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -54,6 +56,45 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnVariablesFetched, bool, bSuccess)
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnVariablesChanged);
 
 /**
+ * Receives the result of GetActiveNotificationCount().
+ */
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnActiveNotificationCount, int32, Count);
+
+/**
+ * Receives the result of FetchInApps(): true if the in-apps were fetched.
+ */
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnInAppsFetched, bool, bSuccess);
+
+/** Fired when the App Inbox is ready after InitializeInbox(). */
+/**
+ * Delegate type for custom code in-app templates and app functions (see OnCustomTemplatePresent).
+ */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnCustomTemplate, UCleverTapTemplateContext*, Context);
+
+/** Native custom-template callbacks, as sent by the platform code (values match the Android bridge). */
+enum class ECleverTapCustomTemplateEvent : uint8
+{
+	TemplatePresent = 0,
+	TemplateClose = 1,
+	FunctionPresent = 2,
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInboxInitialized);
+
+/** Fired when App Inbox messages are added, deleted or marked read. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnInboxMessagesUpdated);
+
+/** Fired when FetchInbox() completes. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInboxFetched, bool, bSuccess);
+
+/** Fired when the player taps a button with custom key/value pairs in the native App Inbox. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnInboxButtonClicked, const FCleverTapProperties&, CustomExtras);
+
+/** Fired when the player taps a message (or one of its buttons) in the native App Inbox. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnInboxItemClicked, const FCleverTapInboxMessage&, Message,
+	int32, ContentPageIndex, int32, ButtonIndex);
+
+/**
  * Status of if the user has granted permission to send push notifications.
  */
 UENUM(BlueprintType)
@@ -67,6 +108,25 @@ enum class ECleverTapPushPermissionStatus : uint8
 
 	// Permission has not been granted
 	NotGranted,
+};
+
+/**
+ * iOS Only: what happens when a push arrives while the game is open. See UCleverTapInstance::SetForegroundPushMode().
+ */
+UENUM(BlueprintType)
+enum class ECleverTapForegroundPushMode : uint8
+{
+	// No banner. The push is handled as if the player tapped it: its deep link opens and a Notification Clicked event
+	// is recorded. Default when bIOSPresentPushNotificationsInForeground is off.
+	OpenImmediately,
+
+	// Banner, sound and badge, the same as when the game is in the background. Nothing is opened or recorded until
+	// the player taps it. Default when bIOSPresentPushNotificationsInForeground is on.
+	ShowBanner,
+
+	// No banner and no sound, and nothing opens. The push goes to Notification Center, where the player can open it
+	// later. Use this during gameplay.
+	NotificationCenterOnly,
 };
 
 /**
@@ -577,6 +637,47 @@ public:
 		PURE_VIRTUAL(UCleverTapInstance::LocalizeAndroidNotificationChannel, return false;);
 
 	/**
+	 * iOS Only: Sets the number shown on the app icon badge. Pass 0 to clear it; negative values are ignored.
+	 *
+	 * Android has no API for an app to set a badge number. There the badge comes from notification channels with
+	 *  bShowBadge=True (configured in `Config/DefaultEngine.ini`), and a push can carry its own count with the
+	 *  `wzrk_bc` payload key, which the CleverTap Android SDK applies to the notification. Whether the launcher shows a
+	 *  number or only a dot depends on the device. No-op on non-iOS platforms.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
+	virtual void SetApplicationIconBadgeNumber(int32 Number)
+		PURE_VIRTUAL(UCleverTapInstance::SetApplicationIconBadgeNumber, ;);
+
+	/**
+	 * iOS Only: Sets what happens when a push arrives while the game is open, for example NotificationCenterOnly
+	 *  during a match and ShowBanner in menus. Overrides bIOSPresentPushNotificationsInForeground until the app is
+	 *  restarted, and applies to every CleverTap instance. No-op on non-iOS platforms.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
+	virtual void SetForegroundPushMode(ECleverTapForegroundPushMode Mode)
+		PURE_VIRTUAL(UCleverTapInstance::SetForegroundPushMode, ;);
+
+	/**
+	 * Gets the number of this app's notifications currently shown in the notification tray (Android) or Notification
+	 *  Center (iOS), e.g. to show your own app icon badge or in-game unread indicator. Notifications the user has
+	 *  opened or dismissed are not counted. On Android, group summary notifications are not counted either.
+	 *
+	 * The result is passed to OnResult later, on the game thread. It counts all of the app's notifications, not only
+	 *  CleverTap ones. Always 0 in the Editor and on unsupported platforms.
+	 */
+	virtual void GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult)
+		PURE_VIRTUAL(UCleverTapInstance::GetActiveNotificationCount, ;);
+
+	/**
+	 * Blueprint version of GetActiveNotificationCount(): the count is passed to the OnResult event.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|Push")
+	void GetActiveNotificationCount(const FOnActiveNotificationCount& OnResult)
+	{
+		GetActiveNotificationCount([OnResult](int32 Count) { OnResult.ExecuteIfBound(Count); });
+	}
+
+	/**
 	 * iOS Only: Register a URL handler if you would like to implement custom handling for URLs in the case of in-app
 	 *  notification CTAs and push notifications.
 	 *
@@ -639,6 +740,73 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
 	virtual void SuspendInAppNotifications() PURE_VIRTUAL(UCleverTapInstance::SuspendInAppNotifications, ;);
+
+	/**
+	 * Fetches the latest client-side in-app campaigns from CleverTap now, instead of waiting for the next app launch
+	 * or event. OnResult gets true if the fetch succeeded, later, on the game thread. Calls made before the first one
+	 * answers all get the same result. While the SDK is offline the result waits until it is back online.
+	 * Android and iOS only: always false in the Editor.
+	 */
+	virtual void FetchInApps(TUniqueFunction<void(bool)> OnResult) PURE_VIRTUAL(UCleverTapInstance::FetchInApps, ;);
+
+	/**
+	 * Blueprint version of FetchInApps(): the result is passed to the OnResult event.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
+	void FetchInApps(const FOnInAppsFetched& OnResult)
+	{
+		FetchInApps([OnResult](bool bSuccess) { OnResult.ExecuteIfBound(bSuccess); });
+	}
+
+	/**
+	 * Deletes the images and other files that CleverTap downloaded for in-app messages.
+	 * bExpiredOnly: true deletes only files of in-apps that have expired; false deletes all of them (they are
+	 * downloaded again when needed). Android and iOS only: no-op in the Editor.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|InApp")
+	virtual void ClearInAppResources(bool bExpiredOnly) PURE_VIRTUAL(UCleverTapInstance::ClearInAppResources, ;);
+
+	/**
+	 * Uploads the custom code in-app templates and app functions (the JSON files in <Project>/CleverTap/CustomTemplates)
+	 * to the CleverTap dashboard, so campaigns can use them. Development builds only, and the device must be marked as
+	 * a test device on the dashboard. bIsProduction (iOS only) allows a sync from a Shipping build; don't release such
+	 * a build. Android and iOS only.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|CustomTemplates")
+	virtual void SyncCustomTemplates(bool bIsProduction = false)
+		PURE_VIRTUAL(UCleverTapInstance::SyncCustomTemplates, ;);
+
+	/** The context of a template or function that is currently active (presented and not yet dismissed), or null. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|CustomTemplates")
+	UCleverTapTemplateContext* GetActiveTemplateContext(const FString& TemplateName) const;
+
+	/**
+	 * Used by the platform code: creates or finds the template context and broadcasts the matching delegate.
+	 * Events wait until the first ResumeInAppNotifications(). Call on the game thread.
+	 */
+	void BroadcastCustomTemplateEvent(const FString& TemplateName, ECleverTapCustomTemplateEvent Event);
+
+	/**
+	 * Fires when a custom template should be shown. Show your UI, call Context->SetPresented() once it is visible,
+	 * and Context->SetDismissed() when it closes. Bind before calling ResumeInAppNotifications().
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|CustomTemplates")
+	FOnCustomTemplate OnCustomTemplatePresent;
+
+	/**
+	 * Fires when a template's "close" action runs (for example a close button configured in the campaign).
+	 * Close your UI and call Context->SetDismissed().
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|CustomTemplates")
+	FOnCustomTemplate OnCustomTemplateClose;
+
+	/**
+	 * Fires when an app function is triggered (from a campaign or as another template's action).
+	 * A visual function must call SetPresented() / SetDismissed() like a template; a non-visual one should call
+	 * SetDismissed() when it has finished.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|CustomTemplates")
+	FOnCustomTemplate OnCustomFunctionPresent;
 
 	/**
 	 * Resumes event recording and network traffic after the SDK has been muted.
@@ -862,7 +1030,158 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "CleverTap|PE")
 	FOnVariablesChanged OnVariablesChanged;
 
+	// App Inbox
+	// =========
+	// Bind the delegates below first, then call InitializeInbox(). OnInboxInitialized fires when the inbox is ready;
+	// call the other functions after that. All delegates fire on the game thread. Android and iOS only: in the Editor
+	// the getters return 0 / empty and FetchInbox() reports failure.
+
+	/** Initializes the App Inbox for the current user. OnInboxInitialized fires when it's ready. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void InitializeInbox() PURE_VIRTUAL(UCleverTapInstance::InitializeInbox, ;);
+
+	/** Fetches new inbox messages from the server now. OnInboxFetched fires with the result. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void FetchInbox() PURE_VIRTUAL(UCleverTapInstance::FetchInbox, ;);
+
+	/**
+	 * Opens the native App Inbox screen (drawn by the CleverTap SDK) on top of the game.
+	 * Pass a default-constructed config to keep the SDK's default look.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig)
+		PURE_VIRTUAL(UCleverTapInstance::ShowAppInbox, ;);
+
+	/** Closes the native App Inbox screen if it's open. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void DismissAppInbox() PURE_VIRTUAL(UCleverTapInstance::DismissAppInbox, ;);
+
+	/** Number of inbox messages (read and unread). */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual int32 GetInboxMessageCount() PURE_VIRTUAL(UCleverTapInstance::GetInboxMessageCount, return 0;);
+
+	/** Number of unread inbox messages. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual int32 GetInboxMessageUnreadCount()
+		PURE_VIRTUAL(UCleverTapInstance::GetInboxMessageUnreadCount, return 0;);
+
+	/** All inbox messages, newest first. Use these to draw your own inbox UI. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	TArray<FCleverTapInboxMessage> GetAllInboxMessages();
+
+	/** Unread inbox messages. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	TArray<FCleverTapInboxMessage> GetUnreadInboxMessages();
+
+	/** The inbox message with this ID. bFound is false (and the result empty) if there's no such message. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	FCleverTapInboxMessage GetInboxMessageForId(const FString& MessageId, bool& bFound);
+
+	/** Deletes an inbox message. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void DeleteInboxMessageForID(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::DeleteInboxMessageForID, ;);
+
+	/** Deletes several inbox messages. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds)
+		PURE_VIRTUAL(UCleverTapInstance::DeleteInboxMessagesForIDs, ;);
+
+	/** Marks an inbox message as read. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void MarkReadInboxMessageForID(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::MarkReadInboxMessageForID, ;);
+
+	/** Marks several inbox messages as read. */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds)
+		PURE_VIRTUAL(UCleverTapInstance::MarkReadInboxMessagesForIDs, ;);
+
+	/**
+	 * Records a "Notification Viewed" event for an inbox message. Call it when your own inbox UI shows the message
+	 * (the native inbox screen records it itself).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void RecordInboxNotificationViewedEventForID(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::RecordInboxNotificationViewedEventForID, ;);
+
+	/**
+	 * Records a "Notification Clicked" event for an inbox message. Call it when the player taps the message or one of
+	 * its buttons in your own inbox UI (the native inbox screen records it itself).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CleverTap|AppInbox")
+	virtual void RecordInboxNotificationClickedEventForID(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::RecordInboxNotificationClickedEventForID, ;);
+
+	/** Fires when the inbox is ready after InitializeInbox(). */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxInitialized OnInboxInitialized;
+
+	/** Fires when inbox messages arrive, are deleted or are marked read. Refresh your inbox UI here. */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxMessagesUpdated OnInboxMessagesUpdated;
+
+	/** Fires when FetchInbox() completes. */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxFetched OnInboxFetched;
+
+	/** Fires when the player taps a button with custom key/value pairs in the native inbox screen. */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxButtonClicked OnInboxButtonClicked;
+
+	/**
+	 * Fires when the player taps a message in the native inbox screen. ContentPageIndex is the carousel page; ButtonIndex
+	 *  is the tapped button, or -1 if the message itself was tapped.
+	 */
+	UPROPERTY(BlueprintAssignable, Category = "CleverTap|AppInbox")
+	FOnInboxItemClicked OnInboxItemClicked;
+
+protected:
+	/** Platform hooks for the inbox getters: return the native message JSON (an array, or one object; "" if none). */
+	virtual FString GetAllInboxMessagesJson() PURE_VIRTUAL(UCleverTapInstance::GetAllInboxMessagesJson, return {};);
+	virtual FString GetUnreadInboxMessagesJson()
+		PURE_VIRTUAL(UCleverTapInstance::GetUnreadInboxMessagesJson, return {};);
+	virtual FString GetInboxMessageJsonForId(const FString& MessageId)
+		PURE_VIRTUAL(UCleverTapInstance::GetInboxMessageJsonForId, return {};);
+
+	/** Parses the native message JSON and broadcasts OnInboxItemClicked. Call on the game thread. */
+	void BroadcastInboxItemClicked(const FString& MessageJson, int32 ContentPageIndex, int32 ButtonIndex);
+
+	/** Platform hooks for UCleverTapTemplateContext. They act on the native context active for TemplateName. */
+	friend class UCleverTapTemplateContext;
+	virtual void CustomTemplateSetPresented(const FString& TemplateName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateSetPresented, ;);
+	virtual void CustomTemplateSetDismissed(const FString& TemplateName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateSetDismissed, ;);
+	virtual void CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateTriggerAction, ;);
+	virtual TOptional<FString> CustomTemplateGetString(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetString, return {};);
+	virtual TOptional<bool> CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetBool, return {};);
+	virtual TOptional<int64> CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetInt64, return {};);
+	virtual TOptional<double> CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetDouble, return {};);
+	virtual FCleverTapProperties CustomTemplateGetDictionary(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetDictionary, return {};);
+	virtual TOptional<FString> CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateGetFile, return {};);
+	virtual FString CustomTemplateDescribe(const FString& TemplateName)
+		PURE_VIRTUAL(UCleverTapInstance::CustomTemplateDescribe, return {};);
+
+	/** Contexts presented and not yet dismissed, by template name. */
+	UPROPERTY()
+	TMap<FString, TObjectPtr<UCleverTapTemplateContext>> ActiveTemplateContexts;
+
+	/** Called by ResumeInAppNotifications(): the delegates are bound now, so deliver template events, waiting ones first. */
+	void EnableCustomTemplateEvents();
+
 private:
+	/** Template events that arrived before the first ResumeInAppNotifications(). Game thread only. */
+	TArray<TPair<FString, ECleverTapCustomTemplateEvent>> PendingCustomTemplateEvents;
+	bool bCustomTemplateEventsEnabled = false;
+
 	/** Copy all matching profile properties to a UStruct-based type T */
 	void ApplyProfileToStruct(const UStruct* StructDef, void* TargetStructInstance);
 };

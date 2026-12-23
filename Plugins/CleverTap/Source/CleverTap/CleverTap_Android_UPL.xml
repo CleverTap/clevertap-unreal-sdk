@@ -114,6 +114,12 @@
 			</false>
 		</if>
 
+		<!-- Custom code in-app templates: <Project>/CleverTap/CustomTemplates/*.json -> assets (read by UECleverTapTemplates).
+		     Old copies are deleted first so a removed definition file does not stay in the APK. -->
+		<deleteFiles filespec="assets/CleverTapSDK/CustomTemplates/*.json" />
+		<copyDir src="$S(AbsProjectDir)/CleverTap/CustomTemplates"
+			dst="$S(BuildDir)/assets/CleverTapSDK/CustomTemplates" />
+
 		<!-- FileProvider paths XML — required for openFile() on Android 7+ -->
 		<copyFile src="$S(PluginDir)/Private/Android/res/xml/clevertap_file_provider_paths.xml"
 			dst="$S(BuildDir)/res/xml/clevertap_file_provider_paths.xml" />
@@ -217,7 +223,7 @@
 				<addElements tag="application">
 					<service
 						android:name="com.clevertap.android.sdk.pushnotification.fcm.FcmMessageListenerService"
-						android:exported="true">
+						android:exported="false">
 						<intent-filter>
 							<action android:name="com.google.firebase.MESSAGING_EVENT" />
 						</intent-filter>
@@ -374,7 +380,7 @@
 			<true>
 				<!-- The default version of clevertap-android-sdk to use is specified here. -->
 				<insert>
-					dependencies { implementation "com.clevertap.android:clevertap-android-sdk:8.5.0" }
+					dependencies { implementation "com.clevertap.android:clevertap-android-sdk:9.0.1" }
 </insert>
 				<!-- Check the latest sdk version at
 					 https://github.com/CleverTap/clevertap-android-sdk/blob/master/README.md#-installation
@@ -396,16 +402,6 @@
 
 					implementation("com.google.firebase:firebase-messaging:24.0.0") //Needed for FCM
 					// implementation("com.google.android.gms:play-services-ads:23.6.0") //Needed to use Google Ad Ids
-
-					//ExoPlayer Libraries for Audio/Video InApp Notifications
-					//implementation("com.google.android.exoplayer:exoplayer:2.19.1")
-					//implementation("com.google.android.exoplayer:exoplayer-hls:2.19.1")
-					//implementation("com.google.android.exoplayer:exoplayer-ui:2.19.1")
-
-					// Media3 Libraries for Audio/Video InApp Notifications
-					//implementation("androidx.media3:media3-exoplayer:1.4.0")
-					//implementation("androidx.media3:media3-exoplayer-hls:1.4.0")
-					//implementation("androidx.media3:media3-ui:1.4.0")
 
 					//implementation("com.github.bumptech.glide:glide:4.12.0")
 
@@ -442,11 +438,22 @@
 
 		<insert>
 			dependencies {
-			implementation "com.clevertap.android:push-templates:2.0.0"
+			implementation "com.clevertap.android:push-templates:2.8.0"
 			implementation "androidx.core:core:1.13.0"
 			implementation 'com.android.installreferrer:installreferrer:2.2'
 
+			// App Inbox: CTInboxActivity uses material's TabLayout. The SDK's POM doesn't bring material
+			// (only appcompat/recyclerview), so without this the inbox crashes when it opens.
+			implementation "com.google.android.material:material:1.12.0"
+
 			// implementation "com.google.android.gms:play-services-ads:23.6.0" // Required only if you enable Google ADID collection in the SDK (turned off by default).
+
+			// Audio/video In-Apps and App Inbox messages need AndroidX Media3 (CleverTap Android SDK 9.0.0+ no
+			// longer supports ExoPlayer). Without it, audio/video In-Apps are not shown and audio/video inbox
+			// messages are deleted from the device. Uncomment to enable:
+			// implementation "androidx.media3:media3-exoplayer:1.4.0"
+			// implementation "androidx.media3:media3-exoplayer-hls:1.4.0"
+			// implementation "androidx.media3:media3-ui:1.4.0"
 			}
 		</insert>
 
@@ -467,6 +474,10 @@
 	</gameApplicationAttachBaseContextAdditions>
 
 	<gameApplicationOnCreateAdditions>
+		<!-- Custom code in-app templates must be registered before the first CleverTapAPI instance is created. -->
+		<insert>
+			com.clevertap.android.unreal.UECleverTapTemplates.registerCustomTemplates(getApplicationContext());
+		</insert>
 		<!-- Static handler: registered regardless of CTAutoInit so push templates render for manually-initialised games too. -->
 		<insert>
 			com.clevertap.android.sdk.CleverTapAPI.setNotificationHandler((com.clevertap.android.sdk.interfaces.NotificationHandler)new com.clevertap.android.pushtemplates.PushTemplateNotificationHandler());
@@ -620,11 +631,22 @@
 			-keep class com.clevertap.android.sdk.inapp.CTInAppNotification{*;}
 			-keep class com.clevertap.android.unreal.UECleverTapBridge{*;}
 			-keep class com.clevertap.android.unreal.UECleverTapListener{*;}
+			-keep class com.clevertap.android.unreal.UECleverTapInbox{*;}
+			-keep class com.clevertap.android.unreal.UECleverTapInbox$*{*;}
+			-keep class com.clevertap.android.unreal.UECleverTapTemplates{*;}
+			-keep class com.clevertap.android.unreal.UECleverTapTemplates$*{*;}
+			-keep interface com.clevertap.android.sdk.inapp.customtemplates.TemplatePresenter{*;}
+			-keep interface com.clevertap.android.sdk.inapp.customtemplates.FunctionPresenter{*;}
 
 			-keep interface com.clevertap.android.sdk.InAppNotificationButtonListener{*;}
 			-keep interface com.clevertap.android.sdk.InAppNotificationListener{*;}
 			-keep interface com.clevertap.android.sdk.pushnotification.CTPushNotificationListener{*;}
 			-keep interface com.clevertap.android.sdk.PushPermissionResponseListener{*;}
+			-keep interface com.clevertap.android.sdk.CTInboxListener{*;}
+			-keep interface com.clevertap.android.sdk.InboxMessageButtonListener{*;}
+			-keep interface com.clevertap.android.sdk.InboxMessageListener{*;}
+			-keep interface com.clevertap.android.sdk.FetchInboxCallback{*;}
+			-keep interface com.clevertap.android.sdk.inapp.callbacks.FetchInAppsCallback{*;}
 		</insert>
 
 		<if condition="UsePublishedCleverTapSDK">
@@ -634,9 +656,6 @@
 					-keep class com.clevertap.android.sdk.pushnotification.fcm.FcmPushProvider{*;}
 					-keep class com.google.firebase.messaging.FirebaseMessagingService{*;}
 					-keep class com.clevertap.android.sdk.pushnotification.CTNotificationIntentService{*;}
-					-keep class com.google.android.exoplayer2.ExoPlayer{*;}
-					-keep class com.google.android.exoplayer2.source.hls.HlsMediaSource{*;}
-					-keep class com.google.android.exoplayer2.ui.StyledPlayerView{*;}
 					-keep class androidx.media3.exoplayer.ExoPlayer{*;}
 					-keep class androidx.media3.exoplayer.hls.HlsMediaSource{*;}
 					-keep class androidx.media3.ui.PlayerView{*;}

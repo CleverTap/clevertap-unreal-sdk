@@ -4,6 +4,7 @@
 #include "CleverTapConfig.h"
 #include "CleverTapInstanceConfig.h"
 #include "CleverTapLog.h"
+#include "CleverTapLogValue.h"
 #include "CleverTapPlatformSDK.h"
 #include "CleverTapUtilities.h"
 #include "NullCleverTapInstance.h"
@@ -144,7 +145,8 @@ UCleverTapInstance& UCleverTapSubsystem::InitializeSharedInstance(
 		return InitializeSharedInstance(Config);
 	}
 
-	UE_LOG(LogCleverTap, Log, TEXT("Initializing the shared CleverTap instance with CleverTap Id '%s'"), *CleverTapId);
+	UE_LOG(LogCleverTap, Log, TEXT("Initializing the shared CleverTap instance with CleverTap Id '%s'"),
+		*CleverTapSDK::LogValue(CleverTapId));
 
 	SharedInstanceImpl = FCleverTapPlatformSDK::InitializeSharedInstance(Config, CleverTapId);
 	UE_CLOG(

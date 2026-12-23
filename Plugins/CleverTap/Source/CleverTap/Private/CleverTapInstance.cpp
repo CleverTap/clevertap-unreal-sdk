@@ -1,6 +1,8 @@
 // Copyright CleverTap All Rights Reserved.
 #include "CleverTapInstance.h"
 
+#include "Async/Async.h"
+#include "CleverTapInboxParser.h"
 #include "CleverTapLog.h"
 #include "CleverTapUtilities.h"
 
@@ -231,5 +233,110 @@ void UCleverTapInstance::ApplyProfileToStruct(const UStruct* StructDef, void* Ta
 		}
 
 		ApplyCleverTapPropertyValueToStruct(MaybeValue.GetValue(), StructDef, Property, TargetStructInstance);
+	}
+}
+
+// App Inbox: the platforms return the native message JSON; parsing happens here once for both.
+
+TArray<FCleverTapInboxMessage> UCleverTapInstance::GetAllInboxMessages()
+{
+	return CleverTapSDK::Inbox::ParseMessages(GetAllInboxMessagesJson());
+}
+
+TArray<FCleverTapInboxMessage> UCleverTapInstance::GetUnreadInboxMessages()
+{
+	return CleverTapSDK::Inbox::ParseMessages(GetUnreadInboxMessagesJson());
+}
+
+FCleverTapInboxMessage UCleverTapInstance::GetInboxMessageForId(const FString& MessageId, bool& bFound)
+{
+	FCleverTapInboxMessage Message;
+	bFound = !MessageId.IsEmpty() && CleverTapSDK::Inbox::ParseMessage(GetInboxMessageJsonForId(MessageId), Message)
+		&& Message.IsValid();
+	if (!bFound)
+	{
+		Message = FCleverTapInboxMessage{};
+	}
+	return Message;
+}
+
+void UCleverTapInstance::BroadcastInboxItemClicked(const FString& MessageJson, int32 ContentPageIndex, int32 ButtonIndex)
+{
+	FCleverTapInboxMessage Message;
+	if (!CleverTapSDK::Inbox::ParseMessage(MessageJson, Message))
+	{
+		UE_LOG(LogCleverTap, Warning, TEXT("App Inbox: couldn't parse the clicked message"));
+	}
+	OnInboxItemClicked.Broadcast(Message, ContentPageIndex, ButtonIndex);
+}
+
+UCleverTapTemplateContext* UCleverTapInstance::GetActiveTemplateContext(const FString& TemplateName) const
+{
+	return ActiveTemplateContexts.FindRef(TemplateName);
+}
+
+void UCleverTapInstance::EnableCustomTemplateEvents()
+{
+	if (!IsInGameThread())
+	{
+		AsyncTask(ENamedThreads::GameThread, [WeakThis = TWeakObjectPtr<UCleverTapInstance>(this)]() {
+			if (UCleverTapInstance* Self = WeakThis.Get())
+			{
+				Self->EnableCustomTemplateEvents();
+			}
+		});
+		return;
+	}
+
+	bCustomTemplateEventsEnabled = true;
+	const TArray<TPair<FString, ECleverTapCustomTemplateEvent>> Pending = MoveTemp(PendingCustomTemplateEvents);
+	PendingCustomTemplateEvents.Reset();
+	for (const TPair<FString, ECleverTapCustomTemplateEvent>& Event : Pending)
+	{
+		BroadcastCustomTemplateEvent(Event.Key, Event.Value);
+	}
+}
+
+void UCleverTapInstance::BroadcastCustomTemplateEvent(const FString& TemplateName, ECleverTapCustomTemplateEvent Event)
+{
+	check(IsInGameThread());
+	if (!bCustomTemplateEventsEnabled)
+	{
+		// At startup the native SDK can present a template before the game has bound its delegates
+		PendingCustomTemplateEvents.Emplace(TemplateName, Event);
+		return;
+	}
+
+	UCleverTapTemplateContext* Context = ActiveTemplateContexts.FindRef(TemplateName);
+	if (Event == ECleverTapCustomTemplateEvent::TemplateClose)
+	{
+		if (Context == nullptr)
+		{
+			return; // the game dismissed the template while this event was on its way
+		}
+	}
+	else
+	{
+		// A new presentation always gets a new context; the SDK shows one in-app at a time, so an old context with
+		// the same name is no longer valid.
+		Context = NewObject<UCleverTapTemplateContext>(this);
+		Context->TemplateName = TemplateName;
+		Context->bIsFunction = Event == ECleverTapCustomTemplateEvent::FunctionPresent;
+		Context->Instance = this;
+		ActiveTemplateContexts.Add(TemplateName, Context);
+	}
+
+	UE_LOG(LogCleverTap, Log, TEXT("Custom template event %d for '%s'"), static_cast<int32>(Event), *TemplateName);
+	switch (Event)
+	{
+	case ECleverTapCustomTemplateEvent::TemplatePresent:
+		OnCustomTemplatePresent.Broadcast(Context);
+		break;
+	case ECleverTapCustomTemplateEvent::TemplateClose:
+		OnCustomTemplateClose.Broadcast(Context);
+		break;
+	case ECleverTapCustomTemplateEvent::FunctionPresent:
+		OnCustomFunctionPresent.Broadcast(Context);
+		break;
 	}
 }

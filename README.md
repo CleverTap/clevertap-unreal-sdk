@@ -106,6 +106,32 @@ The sound files must be included in the APK's `res/raw`; see the `AndroidSoundsD
 > - The plugin’s `CleverTap_Android_UPL.xml` reads these entries and injects the required Java into `GameApplication.onCreate()`. Errors in the `ini` syntax will cause the compilation of `GameApplication.java` to fail.
 > - The `AndroidNotificationChannelSlot` settings can only be edited directly in your project’s `Config/DefaultEngine.ini`; they are **not** available in the `Project Settings` GUI.
 
+#### App Icon Badge
+
+`bShowBadge` controls the app icon badge on Android: when it is `True`, the launcher shows a badge on the app icon while a notification from that channel is unread. Android has no API for the app to set a badge number. A push can carry its own count instead: the Android SDK reads `wzrk_bc` (badge count) and `wzrk_bi` (badge icon type) from the push payload and applies them to the notification. Whether the launcher shows a number or only a dot depends on the device.
+
+On iOS, set the number directly with `SetApplicationIconBadgeNumber()` (pass `0` to clear it). It is iOS only; on Android and in the Editor it does nothing. It is also available in Blueprint under `CleverTap|Push`.
+
+```cpp
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.SetApplicationIconBadgeNumber(3); // iOS only
+```
+
+#### Get the Number of Notifications in the Tray
+
+Use this to build your own badge, for example an unread indicator in your game's UI, or an app icon badge on Android with a launcher badge library of your choice. It returns how many of your app's notifications are currently shown in the notification tray (Android) or Notification Center (iOS). Notifications the user has opened or dismissed are not counted.
+
+```cpp
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.GetActiveNotificationCount([](int32 Count)
+{
+	UE_LOG(LogTemp, Display, TEXT("%d notification(s) in the tray"), Count);
+	// e.g. update your badge here
+});
+```
+
+The result arrives later, on the game thread. In Blueprint, connect an event to the `OnResult` pin of **Get Active Notification Count** (`CleverTap|Push`). It counts all of your app's notifications, not only CleverTap ones. On Android, group summary notifications are not counted. In the Editor the count is always 0. Call it again whenever you need a fresh value, for example when the app comes back to the foreground.
+
 #### Channel Localization 
 You can set the channel’s display name and description at runtime using Unreal's localization system. If you use runtime localization, there's no need to specify `Name` or `Description` in the `.ini`.
 
@@ -117,8 +143,8 @@ AndroidNotificationChannelSlot2=ID="news" | Importance=IMPORTANCE_HIGH | bShowBa
 
 ##### C++
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-ICleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
+UCleverTapSubsystem* CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
+UCleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
 CleverTap.LocalizeAndroidNotificationChannel(TEXT("general"),
         NSLOCTEXT("CleverTapSample", "ChannelName_general", "General"),
         NSLOCTEXT("CleverTapSample", "ChannelDesc_general", "General Notifications"));
@@ -142,8 +168,8 @@ Call `LocalizeAndroidNotificationChannelGroup()` early in startup and again afte
 
 ##### C++
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-ICleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
+UCleverTapSubsystem* CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
+UCleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
 CleverTap.LocalizeAndroidNotificationChannelGroup( TEXT("general"), 
         NSLOCTEXT("CleverTapSample", "ChannelGroupName_general", "General"));
 ```
@@ -282,6 +308,54 @@ bIOSPresentPushNotificationsInForeground=True
 bIOSAutoRequestPushPermission=True
 ```
 
+#### iOS - Choose what happens when a push arrives during the game
+`bIOSPresentPushNotificationsInForeground` sets the default. To change it while the game runs, for example to keep
+pushes from interrupting a match, call `SetForegroundPushMode()` (Blueprint: `CleverTap|Push`):
+
+```cpp
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+
+// During a match: no banner and no sound; the push waits in Notification Center
+CleverTap.SetForegroundPushMode(ECleverTapForegroundPushMode::NotificationCenterOnly);
+
+// Back in the menus: show pushes as a banner, like when the game is in the background
+CleverTap.SetForegroundPushMode(ECleverTapForegroundPushMode::ShowBanner);
+```
+
+| Mode | What happens |
+|------|--------------|
+| `ShowBanner` | Banner, sound and badge. Nothing opens until the player taps it. Default when `bIOSPresentPushNotificationsInForeground=True`. |
+| `OpenImmediately` | No banner. The push is handled as if it was tapped: its deep link opens and a Notification Clicked event is recorded. Default when the setting is `False`. |
+| `NotificationCenterOnly` | No banner, no sound, nothing opens. The player can open the push later from Notification Center. |
+
+The choice lasts until the app is restarted. iOS only; it does nothing on Android and in the Editor.
+
+#### iOS - Rich push (images, GIFs, video) and push templates
+iOS needs app extensions to show images and video in a push, or CleverTap push templates such as carousels. Unreal can't build app extensions, so the plugin comes with a script that adds them to your packaged game. No engine changes are needed.
+
+After packaging for iOS, run this on your Mac:
+```bash
+python3 Plugins/CleverTap/Scripts/add_ios_push_extensions.py path/to/MyGame.ipa
+```
+
+It builds the extensions, adds them, and signs the `.ipa` again with the certificate Unreal signed it with. Install or upload that `.ipa` as usual.
+
+| Option | What it does |
+|--------|--------------|
+| *(none)* | Adds both extensions: `CleverTapNotificationService` (images, GIFs, video, audio) and `CleverTapNotificationContent` (push templates). |
+| `--no-rich-push` | Leaves out `CleverTapNotificationService`. |
+| `--no-templates` | Leaves out `CleverTapNotificationContent`. |
+| `--record-impressions` | Records a Notification Viewed event when a push arrives. |
+| `--output FILE` | Writes a new `.ipa` instead of replacing the original. |
+| `--service-profile FILE`, `--content-profile FILE` | The provisioning profile for each extension. By default the script picks a matching one from the profiles installed on your Mac. |
+
+Before you ship:
+- Run the script after every packaging. **Launch** and **Quick Launch** from the editor install the game without the extensions.
+- Each extension needs its own App ID and provisioning profile: `<your bundle ID>.CleverTapNotificationService` and `<your bundle ID>.CleverTapNotificationContent`. The profiles must be of the same type (development, ad hoc or App Store), contain the same certificate and include the same test devices as your game's profile. For development builds, a wildcard (`*`) profile works too.
+- The extensions need iOS 15 or higher, and Xcode on the Mac that runs the script.
+- The push must have the mutable-content flag for images and video, and the category `CTNotification` for push templates.
+- `--record-impressions` can't be used with custom CleverTap IDs (`bUseCustomCleverTapId=True`). The extension runs apart from the game and doesn't know which player is logged in, so when several players share a device, a push may be counted for the wrong one.
+
 #### iOS - Optional Engine changes for Push Notifications that launch the App
 On Windows, a patch program equivalent can be installed using winget.
 ```powershell
@@ -294,41 +368,42 @@ If you're App isn't in the foreground or background then Unreal will not forward
 UnrealEngine % patch -p1 -u -i /path/to/CleverTapSample/EnginePatches/iOSSavedRemoteNotifications.patch
 ```
 
-##### iOS Engine Patch - Rich Push Notification Support
-[Rich Push Notifications](https://developer.clevertap.com/docs/rich-push-notifications) require a [Notification Service
-Extension](https://developer.apple.com/reference/usernotifications/unnotificationserviceextension). Unfortunately
-Unreal Engine doesn't support app extensions without modification to its build process. An example patch that adds
-support for app extensions can be found in the
-[EnginePatches/UE4.27_ExtensionSupport.patch](EnginePatches/UE4.27_ExtensionSupport.patch) patch file. This can
-be applied in the Unreal root directory using the linux patch command.
-```bash
-UnrealEngine % patch -p1 -u -i /path/to/CleverTapSample/EnginePatches/UE4.27_ExtensionSupport.patch
-```
-
-Once patched, the extension located at [Plugins/CleverTap/Source/ThirdParty/IOS/Extensions/CTNotificationService](Plugins/CleverTap/Source/ThirdParty/IOS/Extensions/CTNotificationService) will be included in the build. A custom signing provision can be specified for the extension via changes to the `Config/DefaultEngine.ini` file.
-```ini
-[/Script/IOSRuntimeSettings.IOSRuntimeSettings]
-MobileProvision_CTNotificationService=YourProvisioning.mobileprovision
-```
-Please make sure the specified .mobileprovision file is installed before building.
-
-> [!NOTE]
-> This engine patch adds support for arbitrary app extensions located in `{ProjectFolder}/Build/IOS/Extensions` or any
-> `{ProjectFolder}/Plugins/{PluginNameHere}/Source/ThirdParty/IOS/Extensions` folders. It only supports UE4.27 and has
-> only been tested against the CTNotificationService extension provided here.
-
 ### Enabling OnPushNotificationClicked
 After setting up your shared CleverTap instance the `OnPushNotificationClicked` delegate can be enabled by calling `EnableOnPushNotificationClicked()`. On iOS, if the engine patch has been applied for push notifications that launch the app then this can trigger attempting to broadcast the push notification that launched the app. Therefore a delegate listener should be added before calling `EnableOnPushNotificationClicked()`.
 
 #### C++
+The CleverTap delegates are dynamic multicast delegates (so Blueprint can bind them too). In C++ bind them with
+`AddDynamic` to a `UFUNCTION` on a `UObject`; `AddLambda` doesn't work on them. For example, in your class header:
+
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-ICleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
-CleverTap.OnPushNotificationClicked.AddLambda([](const FCleverTapProperties& NotificationPayload)
-	{
-		UE_LOG(LogTemp, Log, TEXT("Push notification was tapped"));
-	});
-CleverTap.EnableOnPushNotificationClicked();
+UCLASS()
+class UMyCleverTapListener : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	void BindCleverTapCallbacks();
+
+private:
+	UFUNCTION()
+	void HandlePushNotificationClicked(const FCleverTapProperties& NotificationPayload);
+};
+```
+
+and in the .cpp:
+
+```c++
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnPushNotificationClicked.AddDynamic(this, &UMyCleverTapListener::HandlePushNotificationClicked);
+	CleverTap.EnableOnPushNotificationClicked();
+}
+
+void UMyCleverTapListener::HandlePushNotificationClicked(const FCleverTapProperties& NotificationPayload)
+{
+	UE_LOG(LogTemp, Log, TEXT("Push notification was tapped"));
+}
 ```
 
 #### Blueprint
@@ -336,7 +411,13 @@ CleverTap.EnableOnPushNotificationClicked();
 
 ## In-App Notifications
 In-app notifications are initially suspended. When your callbacks are set up then call
-`ICleverTapInstance::ResumeInAppNotifications()` to begin receiving in-app notifications.
+`UCleverTapInstance::ResumeInAppNotifications()` to begin receiving in-app notifications.
+In-apps still waiting when the game is closed are not shown in the next session.
+
+**Audio and video (Android):** audio/video In-Apps and App Inbox messages need AndroidX Media3. Uncomment the three
+`androidx.media3` lines in `Plugins/CleverTap/Source/CleverTap/CleverTap_Android_UPL.xml`. Without them, audio/video
+In-Apps are not shown and audio/video inbox messages are deleted from the device. (CleverTap Android SDK 9.0.0 and
+later no longer support ExoPlayer.)
 
 The payload parameters for all in-app notifications callbacks have their nested objects flattened as dot separated keys
 in the property map so that the object `{"a": { "b": 3.14 }}` would have a single entry of
@@ -348,13 +429,22 @@ When an in-app notification is displayed this callback will be invoked with and 
 parameter.
 
 ##### C++
+Bind it with `AddDynamic` to a `UFUNCTION`, like `OnPushNotificationClicked` above. Add the `AddDynamic` line to your
+existing `BindCleverTapCallbacks()`; the same applies to the button and dismissal callbacks below.
+
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-ICleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
-CleverTap.OnInAppNotificationShown.AddLambda([](const FCleverTapProperties& Payload)
-    {
-		UE_LOG(LogTemp, Log, TEXT("An in-app notification was shown: %s"), *ToDebugString(Payload));
-    });
+// Header (in UMyCleverTapListener): UFUNCTION() void HandleInAppShown(const FCleverTapProperties& Payload);
+
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnInAppNotificationShown.AddDynamic(this, &UMyCleverTapListener::HandleInAppShown);
+}
+
+void UMyCleverTapListener::HandleInAppShown(const FCleverTapProperties& Payload)
+{
+	UE_LOG(LogTemp, Log, TEXT("An in-app notification was shown: %s"), *ToDebugString(Payload));
+}
 ```
 
 ##### Blueprint
@@ -366,12 +456,18 @@ with that button.
 
 ##### C++
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-ICleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
-CleverTap.OnInAppNotificationButtonClicked.AddLambda([](const FCleverTapProperties& Payload)
-    {
-		UE_LOG(LogTemp, Log, TEXT("An in-app notification button clicked: %s"), *ToDebugString(Payload));
-    });
+// Header (in UMyCleverTapListener): UFUNCTION() void HandleInAppButtonClicked(const FCleverTapProperties& Payload);
+
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnInAppNotificationButtonClicked.AddDynamic(this, &UMyCleverTapListener::HandleInAppButtonClicked);
+}
+
+void UMyCleverTapListener::HandleInAppButtonClicked(const FCleverTapProperties& Payload)
+{
+	UE_LOG(LogTemp, Log, TEXT("An in-app notification button clicked: %s"), *ToDebugString(Payload));
+}
 ```
 
 ##### Blueprint
@@ -381,13 +477,19 @@ CleverTap.OnInAppNotificationButtonClicked.AddLambda([](const FCleverTapProperti
 When an in-app notification is dismissed by the user this callback will be invoked with the notification payload and any
 extra key/value pairs specified for the in-app notification in the CleverTap dashboard.
 ```c++
-CleverTapSys = GEngine->GetEngineSubsystem<UCleverTapSubsystem>();
-ICleverTapInstance& CleverTap = CleverTapSys->SharedInstance();
-CleverTap.OnInAppNotificationDismissed.AddLambda([](const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras)
-    {
-		UE_LOG(LogTemp, Log, TEXT("An in-app notification was dismissed. Extras: %s, ActionExtras: %s"),
-            *ToDebugString(Extras), *ToDebugString(ActionExtras));
-    });
+// Header (in UMyCleverTapListener): UFUNCTION() void HandleInAppDismissed(const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras);
+
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnInAppNotificationDismissed.AddDynamic(this, &UMyCleverTapListener::HandleInAppDismissed);
+}
+
+void UMyCleverTapListener::HandleInAppDismissed(const FCleverTapProperties& Extras, const FCleverTapProperties& ActionExtras)
+{
+	UE_LOG(LogTemp, Log, TEXT("An in-app notification was dismissed. Extras: %s, ActionExtras: %s"),
+		*ToDebugString(Extras), *ToDebugString(ActionExtras));
+}
 ```
 
 ##### Blueprint
@@ -395,10 +497,10 @@ CleverTap.OnInAppNotificationDismissed.AddLambda([](const FCleverTapProperties& 
 
 ### Suspend, Resume, and Discard In-App Notifications
 In-app notifications initially start suspended. If you like to discard any notifications that were queued while they
-were suspended then you can invoke `ICleverTapInstance::DiscardInAppNotifications()` to do so. Notifications can be
-resumed by calling `ICleverTapInstance::ResumeInAppNotifications()`. Any queued notification that happened while
+were suspended then you can invoke `UCleverTapInstance::DiscardInAppNotifications()` to do so. Notifications can be
+resumed by calling `UCleverTapInstance::ResumeInAppNotifications()`. Any queued notification that happened while
 suspended, and which has not been explicitly discarded, will be presented to the user. If you would like to suspend
-notifications again then call `ICleverTapInstance::SuspendInAppNotifications()`.
+notifications again then call `UCleverTapInstance::SuspendInAppNotifications()`.
 
 #### Blueprint
 ![Calling SuspendInAppNotifications -> DiscardInAppNotifications -> ResumeInAppNotifications in Blueprint](/Docs/Images/BP_SuspendDiscardResume_InAppNotifications.png)
@@ -408,11 +510,293 @@ notifications again then call `ICleverTapInstance::SuspendInAppNotifications()`.
 Picture-in-Picture (PIP) in-app notifications can appear as floating overlays while your game is running. If you need to programmatically dismiss a visible PIP in-app — for example, when starting a cutscene or a critical gameplay sequence — call `DismissPipInApp()`. This frees the in-app display slot, allowing the next queued in-app to appear once the slot is available again.
 
 ```cpp
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 CleverTap.DismissPipInApp();
 ```
 
 Calling `DismissPipInApp()` when no PIP in-app is currently visible is a no-op.
+
+## App Inbox
+App Inbox is a list of messages for each player (news, rewards, offers) that you send from the CleverTap dashboard.
+Messages stay in the inbox until the player deletes them or they expire. You can show them in two ways:
+
+- **The native inbox screen**: the CleverTap SDK draws it on top of the game (tabs, carousels, buttons, images).
+  One call: `ShowAppInbox()`.
+- **Your own inbox UI**: read the messages with `GetAllInboxMessages()` and draw them with UMG, so the inbox looks like
+  the rest of your game. The sample app has a complete example: `UInGameInboxWidget`
+  (`Source/CleverTapSample/Private/InGameInboxWidget.cpp`).
+
+App Inbox works on Android and iOS. In the Editor there are no messages and the calls do nothing.
+
+### Initialize the inbox
+Bind the inbox delegates, then call `InitializeInbox()`. `OnInboxInitialized` fires when the inbox is ready; call the other
+inbox functions after that.
+
+```c++
+// Header (in UMyCleverTapListener):
+//   UFUNCTION() void HandleInboxInitialized();
+//   UFUNCTION() void HandleInboxMessagesUpdated();
+
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnInboxInitialized.AddDynamic(this, &UMyCleverTapListener::HandleInboxInitialized);
+	CleverTap.OnInboxMessagesUpdated.AddDynamic(this, &UMyCleverTapListener::HandleInboxMessagesUpdated);
+	CleverTap.InitializeInbox();
+}
+
+void UMyCleverTapListener::HandleInboxInitialized()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	UE_LOG(LogTemp, Log, TEXT("Inbox ready: %d messages, %d unread"),
+		CleverTap.GetInboxMessageCount(), CleverTap.GetInboxMessageUnreadCount());
+}
+
+void UMyCleverTapListener::HandleInboxMessagesUpdated()
+{
+	// New messages arrived, or messages were read or deleted: update your unread badge or inbox UI here.
+}
+```
+
+New messages arrive on their own. To fetch them right away (for example when the player opens the inbox), call
+`FetchInbox()`; `OnInboxFetched(bool bSuccess)` fires when it's done.
+
+### Show the native inbox screen
+```c++
+FCleverTapInboxStyleConfig Style;                       // anything not set keeps CleverTap's default
+Style.NavBarTitle = TEXT("Inbox");
+Style.SetNavBarColor(FColor(0x12, 0x12, 0x12));         // each Set...Color() also switches that color on
+Style.SetNavBarTitleColor(FColor::White);
+Style.SetBackgroundColor(FColor(0x3A, 0x3A, 0x3A));
+Style.Tabs = { TEXT("Offers"), TEXT("Promotions") };    // message tags shown as tabs (at most 2)
+Style.FirstTabTitle = TEXT("All");
+Style.NoMessageText = TEXT("No messages yet");
+
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.ShowAppInbox(Style);   // pass FCleverTapInboxStyleConfig() for the default look
+```
+
+Close it from code with `DismissAppInbox()`.
+
+`FCleverTapInboxStyleConfig` has the same fields as Unity's `CleverTapInboxStyleConfig`. Each color has an on/off switch
+(`bOverride...`, the tick box next to the color in Blueprint and the Details panel); the color is only used when it's on.
+In C++ the `Set...Color()` helpers set the color and switch it on. An `FColor` is read as sRGB, like Unity's `Color32`.
+Colors are sent without alpha.
+
+| Style field | What it sets | Platforms |
+|---|---|---|
+| `NavBarTitle` | Navigation bar title | Android, iOS |
+| `NavBarColor` / `NavBarTitleColor` | Navigation bar background / title color | Android, iOS |
+| `BackgroundColor` | Inbox background | Android, iOS |
+| `Tabs` / `FirstTabTitle` | Tag tabs (max 2) and the title of the first "all messages" tab | Android, iOS |
+| `SelectedTabTextColor` / `UnselectedTabTextColor` | Tab text colors | Android, iOS |
+| `SelectedTabIndicatorColor` | Android: line under the selected tab. iOS: background of the selected tab | Android, iOS |
+| `NoMessageText` / `NoMessageTextColor` | Text shown when the inbox is empty | Android, iOS |
+| `BackButtonColor` | Back button color | Android only |
+| `TabBackgroundColor` | Tab bar background | Android only |
+
+When the player taps a message or a button in the native inbox, these delegates fire:
+- `OnInboxItemClicked(Message, ContentPageIndex, ButtonIndex)`: `ContentPageIndex` is the carousel page,
+  `ButtonIndex` is the tapped button, or `-1` if the message itself was tapped.
+- `OnInboxButtonClicked(CustomExtras)`: a button with custom key/value pairs was tapped; the pairs are in
+  `CustomExtras`.
+
+The native inbox records "Notification Viewed" and "Notification Clicked" events itself.
+
+### Build your own inbox UI
+`GetAllInboxMessages()` and `GetUnreadInboxMessages()` return `FCleverTapInboxMessage` structs (also in Blueprint):
+
+```c++
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+for (const FCleverTapInboxMessage& Message : CleverTap.GetAllInboxMessages())
+{
+	// Simple and icon messages have one page; carousels have one page per slide.
+	const FCleverTapInboxContent& Page = Message.Contents[0];
+	UE_LOG(LogTemp, Log, TEXT("%s: %s (read: %d, image: %s, buttons: %d)"), *Message.MessageId,
+		*Page.Title.Text, Message.bIsRead, *Page.Media.Url, Page.Links.Num());
+
+	// When your UI shows the message:
+	CleverTap.RecordInboxNotificationViewedEventForID(Message.MessageId);
+}
+```
+
+| `FCleverTapInboxMessage` field | Meaning |
+|---|---|
+| `MessageId`, `CampaignId` | Message and campaign IDs |
+| `bIsRead` | Whether the message was marked read |
+| `Date`, `Expires` | Delivery and expiry time, Unix seconds (`Expires` 0 = never) |
+| `Type` | `"simple"`, `"message-icon"`, `"carousel"` or `"carousel-image"` |
+| `Tags`, `CustomData` | Filter tags, and the custom key/value pairs set in the dashboard |
+| `Contents` | Pages: `Title` / `Message` (text + color), `Media` / `Icon` (URL + type), `ActionUrl` (opened when the message is tapped; the URL for the platform the game runs on), `Links` (buttons) |
+| `JsonPayload` | The full message JSON from the native SDK |
+
+Each button in `Links` has a `Type`: `"url"` (open `Url`), `"copy"` (copy `CopyText` to the clipboard) or `"kv"` (custom
+`KeyValues` for your game to handle).
+
+Your UI is responsible for the analytics the native screen records by itself:
+- `RecordInboxNotificationViewedEventForID(MessageId)` when a message is shown.
+- `RecordInboxNotificationClickedEventForID(MessageId)` when the message or one of its buttons is tapped.
+
+Other calls: `GetInboxMessageForId(MessageId, bFound)`, `MarkReadInboxMessageForID(MessageId)`,
+`MarkReadInboxMessagesForIDs(MessageIds)`, `DeleteInboxMessageForID(MessageId)`, `DeleteInboxMessagesForIDs(MessageIds)`.
+Refresh your UI right after marking read or deleting (on Android these calls also fire `OnInboxMessagesUpdated`).
+
+> [!NOTE]
+> On Android the native inbox screen needs the `com.google.android.material` library. The plugin adds it to your
+> Gradle build automatically.
+
+### Fetch In-Apps and Clear In-App Resources
+In-app campaigns are normally fetched when the app starts and when events are recorded. To fetch the latest ones right
+away, for example when the player reaches a screen where you want new offers to show, call `FetchInApps()`. The result
+arrives later on the game thread:
+
+```c++
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.FetchInApps([](bool bSuccess)
+{
+	UE_LOG(LogTemp, Log, TEXT("In-apps fetched: %s"), bSuccess ? TEXT("yes") : TEXT("no"));
+});
+```
+
+CleverTap stores the images and other files that in-app messages use. To free that space, call
+`ClearInAppResources(bExpiredOnly)`: `true` deletes only the files of in-apps that have expired, `false` deletes all of
+them (they are downloaded again when needed).
+
+```c++
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.ClearInAppResources(true); // only files of expired in-apps
+```
+
+Both are available in Blueprint under `CleverTap|InApp` (`FetchInApps` has an `OnResult` event pin). They work on Android
+and iOS; in the Editor `FetchInApps()` reports `false` and `ClearInAppResources()` does nothing.
+
+If you call `FetchInApps()` again before the first one answers, both get the same result. While the SDK is offline
+(`SetOffline(true)` or `PauseSDK()`), the result comes once it is back online.
+
+## Custom Code In-App Templates
+Custom code templates let a campaign trigger UI that your game draws itself (a reward popup, a store offer, a mini
+game) instead of a standard CleverTap in-app message. There are two kinds:
+- **Templates** show UI and can have `action` arguments (for example a button that opens a URL or runs a function).
+- **App functions** can be used as actions. A *visual* function shows UI and waits in the in-app queue like a
+  template; a *non-visual* one runs at once and should not show UI.
+
+### Define templates
+Put one or more JSON files in **`<YourProject>/CleverTap/CustomTemplates/`**. The plugin packages them (Android: APK
+assets; iOS: staged next to the game files) and registers them with the native SDK when the game starts, before the
+CleverTap instance is created. The format is the same as the Unity SDK's:
+
+```json
+{
+  "Reward Popup": {
+    "type": "template",
+    "arguments": {
+      "title": { "type": "string", "value": "You won!" },
+      "coins": { "type": "number", "value": 100 },
+      "showConfetti": { "type": "boolean", "value": true },
+      "style": {
+        "type": "object",
+        "value": {
+          "color": { "type": "string", "value": "#FFD700" }
+        }
+      },
+      "image": { "type": "file" },
+      "claimAction": { "type": "action" }
+    }
+  },
+  "Grant Coins": {
+    "type": "function",
+    "isVisual": false,
+    "arguments": {
+      "amount": { "type": "number", "value": 50 }
+    }
+  }
+}
+```
+
+Argument types: `string`, `number` and `boolean` (they need a default `value`), `object` (a group of those),
+`file` (downloaded before the template is shown; no default) and `action` (templates only; no default). Arguments can
+also be grouped by name, for example `"style.color"`. Names must be unique across all files.
+
+> [!IMPORTANT]
+> The definitions are checked when the game starts. An invalid definition stops the app with an error that explains
+> what is wrong, so launch the game after every change.
+
+### Sync templates to the dashboard
+Campaigns can only use templates that were uploaded to the dashboard. Mark your device as a test device on the
+dashboard, run a **Development** build and call:
+
+```c++
+GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance().SyncCustomTemplates();
+```
+
+On iOS, `SyncCustomTemplates(true)` also syncs from a Shipping build; don't release such a build.
+
+### Show a template
+Bind the delegates before you call `ResumeInAppNotifications()`. Each one gets a `UCleverTapTemplateContext`, which
+reads the campaign's values (or your JSON defaults) and reports back to CleverTap. While a template is showing, no other
+in-app message is shown, so always call `SetDismissed()` when your UI closes.
+
+```c++
+// Header (in UMyCleverTapListener):
+//   UFUNCTION() void HandleCustomTemplatePresent(UCleverTapTemplateContext* Context);
+//   UFUNCTION() void HandleCustomFunctionPresent(UCleverTapTemplateContext* Context);
+//   UFUNCTION() void HandleCustomTemplateClose(UCleverTapTemplateContext* Context);
+
+// Add these lines to your BindCleverTapCallbacks():
+void UMyCleverTapListener::BindCleverTapCallbacks()
+{
+	UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+	CleverTap.OnCustomTemplatePresent.AddDynamic(this, &UMyCleverTapListener::HandleCustomTemplatePresent);
+	CleverTap.OnCustomFunctionPresent.AddDynamic(this, &UMyCleverTapListener::HandleCustomFunctionPresent);
+	CleverTap.OnCustomTemplateClose.AddDynamic(this, &UMyCleverTapListener::HandleCustomTemplateClose);
+}
+
+void UMyCleverTapListener::HandleCustomTemplatePresent(UCleverTapTemplateContext* Context)
+{
+	if (Context->TemplateName == TEXT("Reward Popup"))
+	{
+		const FString Title = Context->GetString(TEXT("title"), TEXT(""));
+		const int32 Coins = Context->GetInt(TEXT("coins"), 0);
+		const FString ImagePath = Context->GetFile(TEXT("image")); // local file, already downloaded
+		const FCleverTapProperties Style = Context->GetDictionary(TEXT("style")); // key "color"
+		// ... open your popup with these values, then:
+		Context->SetPresented();
+		// When the player taps Claim: Context->TriggerAction(TEXT("claimAction"));
+		// When the popup closes:      Context->SetDismissed();
+	}
+}
+
+void UMyCleverTapListener::HandleCustomFunctionPresent(UCleverTapTemplateContext* Context)
+{
+	if (Context->TemplateName == TEXT("Grant Coins"))
+	{
+		const int32 Amount = Context->GetInt(TEXT("amount"), 0);
+		// ... give the coins, then:
+		Context->SetDismissed();
+	}
+}
+
+void UMyCleverTapListener::HandleCustomTemplateClose(UCleverTapTemplateContext* Context)
+{
+	// A "close" action ran (for example a close button set up in the campaign): close your UI.
+	Context->SetDismissed();
+}
+```
+
+| `UCleverTapTemplateContext` | What it does |
+|---|---|
+| `TemplateName`, `bIsFunction` | Which template or function this is |
+| `GetString`, `GetBool`, `GetInt`, `GetInt64`, `GetFloat`, `GetDouble` | An argument's value, or the default you pass if it isn't set |
+| `GetDictionary` | An `object` argument (or a name group) as `FCleverTapProperties`; nested objects get `group.key` keys |
+| `GetFile` | Local path of a downloaded `file` argument, `""` if none |
+| `SetPresented()` | Call when your UI is visible; records the campaign as viewed |
+| `TriggerAction(Name)` | Runs an `action` argument (templates only) |
+| `SetDismissed()` | Call when your UI closes; lets the next in-app show. The context is inactive afterwards |
+| `IsActive()`, `Describe()` | Whether the context is still active; a text dump of its values for logs |
+
+`GetActiveTemplateContext(Name)` on the instance returns the context of a template that is showing, or null. Everything
+is available in Blueprint under `CleverTap|CustomTemplates` (`GetInt64` and `GetDouble` are C++ only). In the Editor
+nothing is triggered and `SyncCustomTemplates()` only logs.
 
 ## Gaming Performance — PauseSDK / ResumeSDK
 
@@ -423,7 +807,7 @@ Both methods are exposed as Blueprint nodes under the `CleverTap|Gaming` categor
 ### C++
 
 ```cpp
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 
 // Before a boss fight / cutscene / loading screen
 CleverTap.PauseSDK();
@@ -441,7 +825,7 @@ CleverTap.ResumeSDK();
 `Unmute()` resumes event recording and network traffic after the CleverTap SDK has been muted server-side (via a dashboard mute operation). This is an Android-only feature; calling it on iOS or in the Editor is a no-op.
 
 ```cpp
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 CleverTap.Unmute();
 ```
 
@@ -452,13 +836,24 @@ By default CleverTap reports the device's OS locale for the user, and campaigns 
 The override is **held in memory only** by both native SDKs; after a restart CleverTap falls back to the device locale. Call `SetLocale()` at every launch with the player's saved language (right after the SDK is initialized, before recording events), and again whenever the player changes language.
 
 ```cpp
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 
 // At startup, with the language your game saved, and on every language change
 CleverTap.SetLocale(TEXT("fr_FR"));
 ```
 
 Exposed in Blueprint under the `CleverTap|System` category.
+
+## Debugging - Player Data in Logs
+
+The plugin's log lines show `<hidden>` in place of player data such as profiles, events, push payloads and deep links. To see the values while debugging, add this to `Config/DefaultEngine.ini`, and remove it before you release:
+
+```ini
+[Core.Log]
+LogCleverTap=Verbose
+```
+
+The native CleverTap SDKs write their own logs. Set how much they log with `DevelopmentLogLevel` and `ShippingLogLevel` in the CleverTap project settings.
 
 ## Product Experiences (Variables)
 
@@ -555,13 +950,13 @@ For the full reference including all API signatures, dashboard workflow, and com
 `GetVariants()` returns the A/B test variants currently active for the user. Each entry in the returned array is a property map for one variant (typically containing keys like `"id"` and `"name"` as set up in the CleverTap dashboard).
 
 ```cpp
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 
 TArray<TMap<FString, FString>> Variants = CleverTap.GetVariants();
 for (const TMap<FString, FString>& Variant : Variants)
 {
     const FString* VariantId = Variant.Find(TEXT("id"));
-    UE_LOG(LogTemp, Log, TEXT("Active variant: %s"), VariantId ? *VariantId : TEXT("(no id)"));
+    UE_LOG(LogTemp, Log, TEXT("Active variant: %s"), VariantId ? **VariantId : TEXT("(no id)"));
 }
 ```
 
@@ -573,31 +968,58 @@ The `OnUserLogin()` method can be used when a user is identifier and logs into t
 initial "Anonymous" user profile with additional properties such as name, age, and email. See [Updating the User Profile](https://developer.clevertap.com/docs/concepts-user-profiles#updating-the-user-profile) for a list of predefined properties.
 
 #### C++
+Wrap `TEXT("...")` string values in `FString(...)`. `FCleverTapPropertyValue` has no `TCHAR*` constructor, so a bare `TEXT("...")` value silently becomes the bool `true`. Plain `"..."` literals and `FString` variables are fine.
+
 ```cpp
 FCleverTapProperties Profile;
-Profile.Add(TEXT("Name"), TEXT("Jack Montana"));    // String
-Profile.Add(TEXT("Identity"), 61026032);            // String or Number
-Profile.Add(TEXT("Email"), TEXT("jack@gmail.com")); // Email string
-Profile.Add(TEXT("Phone"), TEXT("+14155551234"));   // with country code, starting with +
-Profile.Add(TEXT("Gender"), TEXT("M"));             // Can be either M or F
-Profile.Add(TEXT("DOB"), FCleverTapDate(1953, 3, 13));
+Profile.Map.Add(TEXT("Name"), FString(TEXT("Jack Montana")));    // String
+Profile.Map.Add(TEXT("Identity"), 61026032);            // String or Number
+Profile.Map.Add(TEXT("Email"), FString(TEXT("jack@gmail.com"))); // Email string
+Profile.Map.Add(TEXT("Phone"), FString(TEXT("+14155551234")));   // with country code, starting with +
+Profile.Map.Add(TEXT("Gender"), FString(TEXT("M")));             // Can be either M or F
+Profile.Map.Add(TEXT("DOB"), FCleverTapDate(1953, 3, 13));
 
-Profile.Add(TEXT("MSG-email"), false);   // Disable email notifications
-Profile.Add(TEXT("MSG-push"), true);     // Enable push notifications
-Profile.Add(TEXT("MSG-sms"), false);     // Disable SMS notifications
-Profile.Add(TEXT("MSG-whatsapp"), true); // Enable WhatsApp notifications
+Profile.Map.Add(TEXT("MSG-email"), false);   // Disable email notifications
+Profile.Map.Add(TEXT("MSG-push"), true);     // Enable push notifications
+Profile.Map.Add(TEXT("MSG-sms"), false);     // Disable SMS notifications
+Profile.Map.Add(TEXT("MSG-whatsapp"), true); // Enable WhatsApp notifications
 
 TArray<FString> Stuff;
 Stuff.Add(TEXT("bag"));
 Stuff.Add(TEXT("shoes"));
-Profile.Add(TEXT("MyStuff"), Stuff); // Multi-Value array of string support
+Profile.Map.Add(TEXT("MyStuff"), Stuff); // Multi-Value array of string support
 
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 CleverTap.OnUserLogin(Profile);
 ```
 
 #### Blueprint
 ![Calling OnUserLogin in Blueprint](/Docs/Images/BP_OnUserLogin.png)
+
+#### Log in with your own CleverTap ID
+
+By default CleverTap creates its own ID for each user profile. To use your own ID instead (for example your player account ID), set `bUseCustomCleverTapId=True` in `Config/DefaultEngine.ini`, rebuild the app, and pass the ID when the user logs in:
+
+```ini
+[/Script/CleverTap.CleverTapConfig]
+bUseCustomCleverTapId=True
+```
+
+```cpp
+FCleverTapProperties Profile;
+Profile.Map.Add(TEXT("Identity"), FString(TEXT("player_123")));
+
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+CleverTap.OnUserLoginWithCleverTapId(Profile, TEXT("player_123")); // or CleverTap.OnUserLogin(Profile, TEXT("player_123"))
+```
+
+The setting is applied at build time (`CLEVERTAP_USE_CUSTOM_ID` in the AndroidManifest.xml, `CleverTapUseCustomId` in the iOS Info.plist). Without it, the native SDKs ignore the ID and CleverTap keeps creating its own.
+
+The ID must be 1 to 64 characters long and may contain only letters (`A-Z`, `a-z`), digits (`0-9`) and these special characters: `( ) ! : @ $ _ -`. Any other character, including `.` and spaces, makes the ID invalid (so `player@example.com` is not allowed): CleverTap then doesn't create the profile, and no events are logged against it. Check or convert your account IDs before passing them.
+
+The custom ID is only used when CleverTap creates a new profile at that login. It doesn't replace an existing CleverTap ID: if the identity already belongs to a profile, CleverTap switches to that profile and keeps its ID, and turning the setting on in an app update doesn't change the IDs of existing users.
+
+The native SDKs store it with a prefix, so `GetCleverTapId()` returns `__hplayer_123` on Android and `-hplayer_123` on iOS for the ID `player_123`. There is no way to change the CleverTap ID except at login (or when initializing the SDK with `InitializeSharedInstance(CleverTapId)`, if you initialize it manually). In the Editor the call does nothing. `OnUserLoginWithCleverTapId` is also available in Blueprint under `CleverTap|Profile`.
 
 ### Updating a User Profile with PushProfile()
 The user's profile can be enriched with additional properties at any time using the `PushProfile()` method. This
@@ -607,14 +1029,14 @@ supports arbitrary single value and multi-value properties like `OnUserLogin()`.
 ```cpp
 FCleverTapProperties Profile;
 // Update an existing property
-Profile.Add(TEXT("MSG-push"), false);
+Profile.Map.Add(TEXT("MSG-push"), false);
 
 // Add new properties
-Profile.Add(TEXT("Tz"), TEXT("Asia/Kolkata"));
-Profile.Add(TEXT("Plan Type"), TEXT("Silver"));
-Profile.Add(TEXT("Score"), 100);
+Profile.Map.Add(TEXT("Tz"), FString(TEXT("Asia/Kolkata")));
+Profile.Map.Add(TEXT("Plan Type"), FString(TEXT("Silver")));
+Profile.Map.Add(TEXT("Score"), 100);
 
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 CleverTap.PushProfile(Profile);
 ```
 
@@ -627,11 +1049,11 @@ arbitrary positive value.
 
 #### C++
 ```cpp
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 CleverTap.IncrementValue(TEXT("Score"), 50);
 CleverTap.DecrementValue(TEXT("Score"), 100);
-CleverTap.IncrementValue(TEXT("Score"), 5.5);
-CleverTap.DecrementValue(TEXT("Score"), 3.14);
+CleverTap.IncrementValue(TEXT("Score"), 5.5f);
+CleverTap.DecrementValue(TEXT("Score"), 3.14f);
 ```
 
 #### Blueprint
@@ -643,16 +1065,16 @@ User Events can be recorded any time after initialization.
 
 #### C++
 ```cpp
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 
 // event without properties
 CleverTap.PushEvent(TEXT("Event No Props"));
 
 // event with properties
 FCleverTapProperties Actions;
-Actions.Add("Product Name", "Casio Chronograph Watch");
-Actions.Add("Category", "Mens Accessories");
-Actions.Add("Price", 59.99);
+Actions.Map.Add("Product Name", "Casio Chronograph Watch");
+Actions.Map.Add("Category", "Mens Accessories");
+Actions.Map.Add("Price", 59.99);
 CleverTap.PushEvent(TEXT("Product viewed"), Actions);
 ```
 Event values can be any type that the `FCleverTapPropertyValue` variant type supports (`int32`, `int64`, `double`, `float`, `bool`, `const ANSICHAR*`, `FString`, or `FCleverTapDate`).
@@ -669,31 +1091,31 @@ recorded and enriched with custom properties.
 ```cpp
 // charge event
 FCleverTapProperties ChargeDetails;
-ChargeDetails.Add("Amount", 300);
-ChargeDetails.Add("Payment Mode", "Credit card");
-ChargeDetails.Add("Charged ID", 24052014);
+ChargeDetails.Map.Add("Amount", 300);
+ChargeDetails.Map.Add("Payment Mode", "Credit card");
+ChargeDetails.Map.Add("Charged ID", 24052014);
 
 FCleverTapProperties Item1;
-Item1.Add("Product category", "books");
-Item1.Add("Book name", "The Millionaire next door");
-Item1.Add("Quantity", 1);
+Item1.Map.Add("Product category", "books");
+Item1.Map.Add("Book name", "The Millionaire next door");
+Item1.Map.Add("Quantity", 1);
 
 FCleverTapProperties Item2;
-Item2.Add("Product category", "books");
-Item2.Add("Book name", "Achieving inner zen");
-Item2.Add("Quantity", 1);
+Item2.Map.Add("Product category", "books");
+Item2.Map.Add("Book name", "Achieving inner zen");
+Item2.Map.Add("Quantity", 1);
 
 FCleverTapProperties Item3;
-Item3.Add("Product category", "books");
-Item3.Add("Book name", "Chuck it, let's do it");
-Item3.Add("Quantity", 5);
+Item3.Map.Add("Product category", "books");
+Item3.Map.Add("Book name", "Chuck it, let's do it");
+Item3.Map.Add("Quantity", 5);
 
 TArray<FCleverTapProperties> Items;
 Items.Add(Item1);
 Items.Add(Item2);
 Items.Add(Item3);
 
-ICleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
+UCleverTapInstance& CleverTap = GEngine->GetEngineSubsystem<UCleverTapSubsystem>()->SharedInstance();
 CleverTap.PushChargedEvent(ChargeDetails, Items);
 ```
 

@@ -15,6 +15,7 @@ void SetDefaultConfig(JNIEnv* Env, const FCleverTapInstanceConfig& Config);
 
 jobject GetDefaultInstance(JNIEnv* Env);
 jobject GetDefaultInstance(JNIEnv* Env, const FString& CleverTapId);
+void RegisterUnrealSdk(JNIEnv* Env, jobject CleverTapInstance);
 
 const char* CleverTapLogLevelJavaName(ECleverTapLogLevel LogLevel);
 bool SetDebugLevel(JNIEnv* Env, ECleverTapLogLevel Level);
@@ -23,6 +24,7 @@ bool LocalizeNotificationChannel(
 	JNIEnv* Env, const FString& ChannelId, const FText& ChannelName, const FText& Description);
 
 bool LocalizeNotificationChannelGroup(JNIEnv* Env, const FString& GroupId, const FText& GroupName);
+int32 GetActiveNotificationCount(JNIEnv* Env);
 
 jobject CreateUECleverTapListener(JNIEnv* Env, jobject CleverTapInstance, void* NativeInstance);
 void RegisterPushPermissionResponseListener(JNIEnv* Env, jobject CleverTapInstance, jobject ListenerInstance);
@@ -33,6 +35,22 @@ void SetInAppNotificationButtonListener(JNIEnv* Env, jobject CleverTapInstance, 
 void DiscardInAppNotifications(JNIEnv* Env, jobject CleverTapInstance);
 void ResumeInAppNotifications(JNIEnv* Env, jobject CleverTapInstance);
 void SuspendInAppNotifications(JNIEnv* Env, jobject CleverTapInstance);
+bool FetchInApps(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr, jlong RequestId);
+void ClearInAppResources(JNIEnv* Env, jobject CleverTapInstance, bool bExpiredOnly);
+
+// Custom code templates (UECleverTapTemplates.java). All are safe for an inactive template name.
+void SetCustomTemplatesNativeInstance(JNIEnv* Env, jlong NativeInstancePtr);
+void SyncCustomTemplates(JNIEnv* Env, jobject CleverTapInstance);
+void CustomTemplateSetPresented(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName);
+void CustomTemplateSetDismissed(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName);
+void CustomTemplateTriggerAction(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<FString> CustomTemplateGetString(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<bool> CustomTemplateGetBool(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<int64> CustomTemplateGetInt64(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<double> CustomTemplateGetDouble(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+FCleverTapProperties CustomTemplateGetDictionary(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+TOptional<FString> CustomTemplateGetFile(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName, const FString& ArgName);
+FString CustomTemplateDescribe(JNIEnv* Env, jobject CleverTapInstance, const FString& TemplateName);
 
 FString GetCleverTapID(JNIEnv* Env, jobject CleverTapInstance);
 
@@ -75,6 +93,24 @@ void EnableDeviceNetworkInfoReporting(JNIEnv* Env, jobject CleverTapInstance, bo
 void SetLocale(JNIEnv* Env, jobject CleverTapInstance, const FString& Locale);
 
 void EnableIntentNotifications(JNIEnv* Env);
+
+// App Inbox
+void RegisterInboxListeners(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr);
+void InitializeInbox(JNIEnv* Env, jobject CleverTapInstance);
+bool FetchInbox(JNIEnv* Env, jobject CleverTapInstance, jlong NativeInstancePtr);
+void ShowAppInbox(JNIEnv* Env, jobject CleverTapInstance, const FString& StyleConfigJson);
+void DismissAppInbox(JNIEnv* Env, jobject CleverTapInstance);
+int32 GetInboxMessageCount(JNIEnv* Env, jobject CleverTapInstance);
+int32 GetInboxMessageUnreadCount(JNIEnv* Env, jobject CleverTapInstance);
+FString GetAllInboxMessagesJson(JNIEnv* Env, jobject CleverTapInstance);
+FString GetUnreadInboxMessagesJson(JNIEnv* Env, jobject CleverTapInstance);
+FString GetInboxMessageJsonForId(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+void DeleteInboxMessage(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+void DeleteInboxMessagesForIDs(JNIEnv* Env, jobject CleverTapInstance, const TArray<FString>& MessageIds);
+void MarkReadInboxMessage(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+void MarkReadInboxMessagesForIDs(JNIEnv* Env, jobject CleverTapInstance, const TArray<FString>& MessageIds);
+void PushInboxNotificationViewedEvent(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
+void PushInboxNotificationClickedEvent(JNIEnv* Env, jobject CleverTapInstance, const FString& MessageId);
 
 // Product Experiences (Variables)
 void DefineStringVariable(JNIEnv* Env, jobject CleverTapInstance, const FString& Name, const FString& DefaultValue);

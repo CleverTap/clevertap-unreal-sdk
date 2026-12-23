@@ -55,6 +55,9 @@ public:
 		const FString& ChannelID, const FText& ChannelName, const FText& ChannelDescription) override;
 
 	bool LocalizeAndroidNotificationChannelGroup(const FString& GroupID, const FText& GroupName) override;
+	void SetApplicationIconBadgeNumber(int32 Number) override;
+	void SetForegroundPushMode(ECleverTapForegroundPushMode Mode) override;
+	void GetActiveNotificationCount(TUniqueFunction<void(int32)> OnResult) override;
 
 	void RegisterCleverTapUrlHandler(TUniqueFunction<bool(FString, ECleverTapChannel)> UrlHandler) override;
 
@@ -63,6 +66,19 @@ public:
 	void DiscardInAppNotifications() override;
 	void ResumeInAppNotifications() override;
 	void SuspendInAppNotifications() override;
+	void FetchInApps(TUniqueFunction<void(bool)> OnResult) override;
+	void ClearInAppResources(bool bExpiredOnly) override;
+	void SyncCustomTemplates(bool bIsProduction) override;
+	void CustomTemplateSetPresented(const FString& TemplateName) override;
+	void CustomTemplateSetDismissed(const FString& TemplateName) override;
+	void CustomTemplateTriggerAction(const FString& TemplateName, const FString& ArgName) override;
+	TOptional<FString> CustomTemplateGetString(const FString& TemplateName, const FString& ArgName) override;
+	TOptional<bool> CustomTemplateGetBool(const FString& TemplateName, const FString& ArgName) override;
+	TOptional<int64> CustomTemplateGetInt64(const FString& TemplateName, const FString& ArgName) override;
+	TOptional<double> CustomTemplateGetDouble(const FString& TemplateName, const FString& ArgName) override;
+	FCleverTapProperties CustomTemplateGetDictionary(const FString& TemplateName, const FString& ArgName) override;
+	TOptional<FString> CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName) override;
+	FString CustomTemplateDescribe(const FString& TemplateName) override;
 
 	void Unmute() override;
 	void DismissPipInApp() override;
@@ -71,6 +87,19 @@ public:
 	void SetOptOut(bool bIsOptingOut) override;
 	void SetNetworkInformationRecording(bool bEnableCollection) override;
 	void SetLocale(const FString& Locale) override;
+
+	void InitializeInbox() override;
+	void FetchInbox() override;
+	void ShowAppInbox(const FCleverTapInboxStyleConfig& StyleConfig) override;
+	void DismissAppInbox() override;
+	int32 GetInboxMessageCount() override;
+	int32 GetInboxMessageUnreadCount() override;
+	void DeleteInboxMessageForID(const FString& MessageId) override;
+	void DeleteInboxMessagesForIDs(const TArray<FString>& MessageIds) override;
+	void MarkReadInboxMessageForID(const FString& MessageId) override;
+	void MarkReadInboxMessagesForIDs(const TArray<FString>& MessageIds) override;
+	void RecordInboxNotificationViewedEventForID(const FString& MessageId) override;
+	void RecordInboxNotificationClickedEventForID(const FString& MessageId) override;
 	
 	void DefineStringVariable(const FString& Name, const FString& DefaultValue) override;
 	void DefineIntVariable(const FString& Name, int32 DefaultValue) override;
@@ -91,4 +120,9 @@ public:
 	TMap<FString, FString> GetStringMapVariable(const FString& Name, const TMap<FString, FString>& DefaultValue) const override;
 	FString GetFileVariablePath(const FString& Name) const override;
 	TArray<TMap<FString, FString>> GetVariants() override;
+
+protected:
+	FString GetAllInboxMessagesJson() override { return {}; }
+	FString GetUnreadInboxMessagesJson() override { return {}; }
+	FString GetInboxMessageJsonForId(const FString& MessageId) override { return {}; }
 };

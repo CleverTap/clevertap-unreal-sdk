@@ -1,6 +1,39 @@
 # Changelog
 ==========
 
+## [1.5.0] - 2026-12-23
+
+### Updated
+- Android CleverTap SDK upgraded from **8.5.0** to **9.0.1** ([changelog](https://github.com/CleverTap/clevertap-android-sdk/blob/master/docs/CTCORECHANGELOG.md)).
+- iOS CleverTap SDK upgraded from **7.9.0** to **7.9.2** ([changelog](https://github.com/CleverTap/clevertap-ios-sdk/blob/master/CHANGELOG.md)).
+- Android push-templates upgraded from **2.0.0** to **2.8.0**. It adds the `android.permission.POST_PROMOTED_NOTIFICATIONS` permission to the merged manifest (used by Live Update templates on Android 16).
+- **Breaking (Android):** CleverTap Android SDK 9.0.0 no longer supports ExoPlayer. Audio and video In-Apps and App Inbox messages need AndroidX Media3 (`androidx.media3:media3-exoplayer`, `media3-exoplayer-hls`, `media3-ui`). Without it, audio/video In-Apps are not shown and audio/video inbox messages are deleted from the device. The three lines are in `CleverTap_Android_UPL.xml`, commented out; uncomment them to turn Media3 on. The old ExoPlayer lines and ProGuard rules were removed.
+- **Breaking (iOS):** the CleverTap iOS SDK now needs iOS 15.0 or higher (from 7.9.1). UE 5.2 projects already default to iOS 15.
+- **Change (Android):** In-Apps still waiting to be shown when a session ends are no longer shown in the next session (Android SDK 9.0.1, same as iOS). For example, In-Apps queued while `SuspendInAppNotifications()` was on are dropped when the game is started again.
+
+### Added
+- `SetApplicationIconBadgeNumber(Number)` — sets the app icon badge number on iOS (`0` clears it), using `UNUserNotificationCenter setBadgeCount:` on iOS 16+ and `applicationIconBadgeNumber` on iOS 15. iOS only; no-op on Android and in the Editor. Blueprint category `CleverTap|Push`.
+- `GetActiveNotificationCount(OnResult)` — gets how many of the app's notifications are currently shown in the notification tray (Android) or Notification Center (iOS), so games can build their own badge or unread indicator (on Android, e.g. with a launcher badge library). The count is delivered later on the game thread; group summaries aren't counted on Android; always 0 in the Editor. C++ (lambda) and Blueprint (`CleverTap|Push`, event pin).
+- **App Inbox** (Android and iOS): `InitializeInbox()`, `FetchInbox()`, `ShowAppInbox(StyleConfig)` / `DismissAppInbox()` for the native inbox screen, `GetInboxMessageCount()` / `GetInboxMessageUnreadCount()`, `GetAllInboxMessages()` / `GetUnreadInboxMessages()` / `GetInboxMessageForId()` (typed `FCleverTapInboxMessage` structs, for building your own inbox UI), `MarkRead...` / `Delete...ForID(s)`, `RecordInboxNotificationViewed/ClickedEventForID()`, and the delegates `OnInboxInitialized`, `OnInboxMessagesUpdated`, `OnInboxFetched`, `OnInboxItemClicked`, `OnInboxButtonClicked`. The native inbox's look is set with the typed `FCleverTapInboxStyleConfig` (same fields as Unity's `CleverTapInboxStyleConfig`: texts, tabs, and colors that are only sent when switched on). C++ and Blueprint (`CleverTap|AppInbox`). The sample app has an inbox drawn with UMG (`UInGameInboxWidget`).
+- `FetchInApps(OnResult)` and `ClearInAppResources(bExpiredOnly)`: fetch the latest in-app campaigns now (the result is passed to `OnResult` on the game thread), and delete downloaded in-app images and files (all of them, or only those of expired in-apps). C++ (lambda) and Blueprint (`CleverTap|InApp`). Android and iOS; in the Editor the fetch reports `false`.
+- `SetForegroundPushMode(Mode)` (iOS): choose at runtime what happens when a push arrives while the game is open: `ShowBanner`, `OpenImmediately` (the behaviour with `bIOSPresentPushNotificationsInForeground=False`) or `NotificationCenterOnly`, which shows no banner, plays no sound and opens nothing, and leaves the push in Notification Center. Use it to keep pushes from interrupting a match. Overrides `bIOSPresentPushNotificationsInForeground` until the app restarts. No-op on Android and in the Editor. Blueprint category `CleverTap|Push`.
+- **Custom code in-app templates** (Android and iOS, same as the Unity SDK): define templates and app functions in JSON files in `<Project>/CleverTap/CustomTemplates/`; the plugin packages them and registers them with the native SDK at launch. `OnCustomTemplatePresent`, `OnCustomFunctionPresent` and `OnCustomTemplateClose` hand the game a `UCleverTapTemplateContext` (argument getters, `SetPresented()`, `SetDismissed()`, `TriggerAction()`), and `SyncCustomTemplates()` uploads the definitions to the dashboard. C++ and Blueprint (`CleverTap|CustomTemplates`).
+- **Rich push and push templates on iOS**, without engine changes: run `Plugins/CleverTap/Scripts/add_ios_push_extensions.py` on the packaged `.ipa`. It builds and signs a Notification Service Extension (images, GIFs, video; `CTNotificationService` 1.0.0) and a Notification Content Extension (carousels and other CleverTap templates; `CTNotificationContent` 2.0.1), and can record push impressions (`--record-impressions`). This replaces the `UE4.27_ExtensionSupport.patch` instructions in the README.
+- iOS: fixed the broken `include/` header links of the bundled `CTNotificationService` extension sources, so the headers are now included in the plugin package.
+- Android: the plugin now adds `com.google.android.material:material:1.12.0` to the Gradle build, which the native App Inbox screen needs (it was only added when using a local SDK `.aar`).
+- The plugin now registers itself with the native SDKs as `Unreal` with its version (`setLibrary` + `setCustomSdkVersion`, e.g. `"Unreal":10500` for 1.5.0), so CleverTap can see which Unreal plugin version sends each request. Nothing to call; the version comes from `CleverTap.uplugin`.
+
+### Fixed
+- iOS, `bIOSPresentPushNotificationsInForeground=True`: a push that arrived while the game was open was shown as a banner but also handled as tapped at once (its deep link opened and a Notification Clicked event was recorded), and again when the player tapped the banner. It is now handled only when tapped. The banner now also plays the push's sound and sets the badge, like a background push.
+- The plugin wrote player data (profiles, events, push and in-app payloads, CleverTap IDs, deep links) to the device log in development builds, and in Shipping builds with logging turned on. The log now shows `<hidden>` instead. To see the values while debugging, set `LogCleverTap=Verbose` (see the README).
+- Android: reading a profile property, event, push or in-app payload that is a map left Java references behind on the game thread, which added up in long sessions.
+- Android: the push service (`FcmMessageListenerService`) is now declared with `android:exported="false"`, so other apps can't start it. Push delivery is not affected: Firebase delivers messages through its own protected receiver.
+- Changes made in **Project Settings → Plugins → CleverTap** were not saved to `Config/DefaultEngine.ini` (only to the per-user editor config), so Android and iOS packaging, which reads `DefaultEngine.ini`, never saw them. `UCleverTapConfig` is now `defaultconfig`, so every change there is written to `DefaultEngine.ini`.
+
+### Docs
+- README: "Log in with your own CleverTap ID" — how to use your own player ID as the CleverTap ID with `bUseCustomCleverTapId=True` and `OnUserLoginWithCleverTapId()` (both already supported).
+- README: "App Icon Badge" — on Android the badge comes from channels with `bShowBadge=True`, and a push can set its own count with the `wzrk_bc` payload key; Android has no API for the app to set a badge number.
+
 ## [1.4.0] - 2026-10-28
 
 ### Updated
