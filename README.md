@@ -351,7 +351,7 @@ It builds the extensions, adds them, and signs the `.ipa` again with the certifi
 
 Before you ship:
 - Run the script after every packaging. **Launch** and **Quick Launch** from the editor install the game without the extensions.
-- Each extension needs its own App ID and provisioning profile: `<your bundle ID>.CleverTapNotificationService` and `<your bundle ID>.CleverTapNotificationContent`. The profiles must be of the same type (development, ad hoc or App Store) and contain the same certificate as your game's profile. For development builds, a wildcard (`*`) profile works too.
+- Each extension needs its own App ID and provisioning profile: `<your bundle ID>.CleverTapNotificationService` and `<your bundle ID>.CleverTapNotificationContent`. The profiles must be of the same type (development, ad hoc or App Store), contain the same certificate and include the same test devices as your game's profile. For development builds, a wildcard (`*`) profile works too.
 - The extensions need iOS 15 or higher, and Xcode on the Mac that runs the script.
 - The push must have the mutable-content flag for images and video, and the category `CTNotification` for push templates.
 - `--record-impressions` can't be used with custom CleverTap IDs (`bUseCustomCleverTapId=True`). The extension runs apart from the game and doesn't know which player is logged in, so when several players share a device, a push may be counted for the wrong one.

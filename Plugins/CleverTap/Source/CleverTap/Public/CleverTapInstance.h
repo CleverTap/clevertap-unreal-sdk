@@ -782,7 +782,7 @@ public:
 
 	/**
 	 * Used by the platform code: creates or finds the template context and broadcasts the matching delegate.
-	 * Call on the game thread.
+	 * Events wait until the first ResumeInAppNotifications(). Call on the game thread.
 	 */
 	void BroadcastCustomTemplateEvent(const FString& TemplateName, ECleverTapCustomTemplateEvent Event);
 
@@ -1174,7 +1174,14 @@ protected:
 	UPROPERTY()
 	TMap<FString, TObjectPtr<UCleverTapTemplateContext>> ActiveTemplateContexts;
 
+	/** Called by ResumeInAppNotifications(): the delegates are bound now, so deliver template events, waiting ones first. */
+	void EnableCustomTemplateEvents();
+
 private:
+	/** Template events that arrived before the first ResumeInAppNotifications(). Game thread only. */
+	TArray<TPair<FString, ECleverTapCustomTemplateEvent>> PendingCustomTemplateEvents;
+	bool bCustomTemplateEventsEnabled = false;
+
 	/** Copy all matching profile properties to a UStruct-based type T */
 	void ApplyProfileToStruct(const UStruct* StructDef, void* TargetStructInstance);
 };

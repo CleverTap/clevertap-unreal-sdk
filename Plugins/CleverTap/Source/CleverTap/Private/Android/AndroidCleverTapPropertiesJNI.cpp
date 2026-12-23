@@ -422,6 +422,25 @@ jobject ConvertCleverTapPropertiesToJavaMap(JNIEnv* Env, const FCleverTapPropert
 	return JavaMap;
 }
 
+// Releases a JNI local reference at the end of the scope. The game thread stays attached to the JVM and never returns to
+// Java, so references that aren't released pile up.
+struct FScopedLocalRef
+{
+	JNIEnv* const Env;
+	jobject Ref = nullptr;
+
+	explicit FScopedLocalRef(JNIEnv* InEnv, jobject InRef = nullptr) : Env(InEnv), Ref(InRef) {}
+	FScopedLocalRef(const FScopedLocalRef&) = delete;
+	FScopedLocalRef& operator=(const FScopedLocalRef&) = delete;
+	~FScopedLocalRef()
+	{
+		if (Ref)
+		{
+			Env->DeleteLocalRef(Ref);
+		}
+	}
+};
+
 FCleverTapProperties ConvertJavaMapToCleverTapProperties(JNIEnv* Env, jobject JavaMap)
 {
 	FCleverTapProperties Properties;
@@ -436,6 +455,7 @@ FCleverTapProperties ConvertJavaMapToCleverTapProperties(JNIEnv* Env, jobject Ja
 	}
 
 	jclass MapClass = Env->GetObjectClass(JavaMap);
+	const FScopedLocalRef MapClassRef{ Env, MapClass };
 	if (HandleExceptionOrError(Env, !MapClass, TEXT("Getting class for Map!")))
 	{
 		return Properties;
@@ -446,12 +466,14 @@ FCleverTapProperties ConvertJavaMapToCleverTapProperties(JNIEnv* Env, jobject Ja
 		return Properties;
 	}
 	jobject EntrySet = Env->CallObjectMethod(JavaMap, EntrySetMethod);
+	const FScopedLocalRef EntrySetRef{ Env, EntrySet };
 	if (HandleExceptionOrError(Env, !EntrySet, TEXT("Getting entrySet from Map!")))
 	{
 		return Properties;
 	}
 
 	jclass SetClass = Env->GetObjectClass(EntrySet);
+	const FScopedLocalRef SetClassRef{ Env, SetClass };
 	if (HandleExceptionOrError(Env, !SetClass, TEXT("Getting class for EntrySet!")))
 	{
 		return Properties;
@@ -462,12 +484,14 @@ FCleverTapProperties ConvertJavaMapToCleverTapProperties(JNIEnv* Env, jobject Ja
 		return Properties;
 	}
 	jobject Iterator = Env->CallObjectMethod(EntrySet, IteratorMethod);
+	const FScopedLocalRef IteratorRef{ Env, Iterator };
 	if (HandleExceptionOrError(Env, !Iterator, TEXT("Getting iterator for EntrySet!")))
 	{
 		return Properties;
 	}
 
 	jclass IteratorClass = Env->GetObjectClass(Iterator);
+	const FScopedLocalRef IteratorClassRef{ Env, IteratorClass };
 	if (HandleExceptionOrError(Env, !IteratorClass, TEXT("Getting class of Iterator!")))
 	{
 		return Properties;
@@ -481,6 +505,7 @@ FCleverTapProperties ConvertJavaMapToCleverTapProperties(JNIEnv* Env, jobject Ja
 	}
 
 	jclass EntryClass = nullptr;
+	FScopedLocalRef EntryClassRef{ Env };
 	jmethodID GetKeyMethod = nullptr;
 	jmethodID GetValueMethod = nullptr;
 
@@ -497,6 +522,7 @@ FCleverTapProperties ConvertJavaMapToCleverTapProperties(JNIEnv* Env, jobject Ja
 		}
 
 		jobject Entry = Env->CallObjectMethod(Iterator, NextMethod);
+		const FScopedLocalRef EntryRef{ Env, Entry };
 		if (HandleException(Env, TEXT("iterator->next()")))
 		{
 			break;
@@ -510,6 +536,7 @@ FCleverTapProperties ConvertJavaMapToCleverTapProperties(JNIEnv* Env, jobject Ja
 		if (!EntryClass)
 		{
 			EntryClass = Env->GetObjectClass(Entry);
+			EntryClassRef.Ref = EntryClass;
 			if (HandleExceptionOrError(Env, !EntryClass, TEXT("Getting class for Map Set Iterator Entry")))
 			{
 				return Properties;
@@ -554,14 +581,6 @@ FCleverTapProperties ConvertJavaMapToCleverTapProperties(JNIEnv* Env, jobject Ja
 			UE_LOG(LogCleverTap, Error, TEXT("Java Map has duplicate key \"%s\"! Ignoring additional value!"), *Key);
 		}
 	}
-
-	if (EntryClass)
-	{
-		Env->DeleteLocalRef(EntryClass);
-	}
-	Env->DeleteLocalRef(SetClass);
-	Env->DeleteLocalRef(MapClass);
-	Env->DeleteLocalRef(IteratorClass);
 
 	return Properties;
 }
@@ -788,8 +807,10 @@ FCleverTapPropertyValue ConvertJavaObjectToCleverTapPropertyValue(JNIEnv* Env, j
 	//  convert to string as a fallback
 	FString StringResult = JavaObjectToString(Env, JavaValue);
 
+	jclass ValueClass = Env->GetObjectClass(JavaValue);
+	const FScopedLocalRef ValueClassRef{ Env, ValueClass };
 	UE_LOG(LogCleverTap, Warning, TEXT("Unsupported property type '%s', converted to string: \"%s\""),
-		*GetClassName(Env, Env->GetObjectClass(JavaValue)), *CleverTapSDK::LogValue(StringResult));
+		*GetClassName(Env, ValueClass), *CleverTapSDK::LogValue(StringResult));
 
 	return FCleverTapPropertyValue(StringResult);
 }

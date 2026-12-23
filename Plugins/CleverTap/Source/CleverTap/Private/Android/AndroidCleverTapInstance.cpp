@@ -463,6 +463,7 @@ void UAndroidCleverTapInstance::DiscardInAppNotifications()
 void UAndroidCleverTapInstance::ResumeInAppNotifications()
 {
 	UE_LOG(LogCleverTap, Log, TEXT("ResumeInAppNotifications()"));
+	EnableCustomTemplateEvents();
 	JNI::ResumeInAppNotifications(JNI::GetJNIEnv(), JavaCleverTapInstance);
 }
 

@@ -28,6 +28,7 @@ MIN_IOS = "15.0"  # required by CleverTap's extension libraries
 
 SERVICE = "CleverTapNotificationService"
 CONTENT = "CleverTapNotificationContent"
+CONTENT_CATEGORY = "CTNotification"  # CleverTap push templates are sent with this category
 EXTENSION_POINTS = {
     SERVICE: "com.apple.usernotifications.service",
     CONTENT: "com.apple.usernotifications.content-extension",
@@ -95,7 +96,7 @@ def profile_problem(profile, app_id, app_profile, certificate):
     if pattern != app_id and not (pattern.endswith("*") and app_id.startswith(pattern[:-1])):
         return "is for %s, not %s" % (pattern, app_id)
     # plistlib returns naive UTC dates
-    if profile["ExpirationDate"] < datetime.datetime.utcnow():
+    if profile["ExpirationDate"] < datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None):
         return "has expired"
     if profile_kind(profile) != profile_kind(app_profile):
         return "isn't the same type (development, ad hoc or App Store) as the app's profile"
@@ -103,7 +104,8 @@ def profile_problem(profile, app_id, app_profile, certificate):
         return "doesn't include the certificate the app is signed with"
     missing = set(app_profile.get("ProvisionedDevices", [])) - set(profile.get("ProvisionedDevices", []))
     if missing:
-        print("  Note: profile '%s' doesn't include %d device(s) that the app's profile has." % (profile["Name"], len(missing)))
+        # The app could no longer be installed on those devices
+        return "is missing %d device(s) that the app's profile includes" % len(missing)
     return None
 
 
@@ -116,6 +118,7 @@ def find_profile(app_id, app_profile, certificate, explicit):
         return explicit, profile
 
     found = []
+    rejected = []
     for folder in map(os.path.expanduser, PROFILE_DIRS):
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             if not name.endswith(".mobileprovision"):
@@ -125,17 +128,20 @@ def find_profile(app_id, app_profile, certificate, explicit):
                 profile = decode_profile(path)
             except Failure:
                 continue
-            # Compare the app ID first, so that device notes are only printed for profiles that match
-            if profile_problem(profile, app_id, app_profile, certificate) is None:
-                exact = profile["Entitlements"]["application-identifier"] == app_id
+            exact = profile["Entitlements"].get("application-identifier") == app_id
+            problem = profile_problem(profile, app_id, app_profile, certificate)
+            if problem is None:
                 found.append((exact, profile["ExpirationDate"], path, profile))
+            elif exact:
+                rejected.append("\nFound '%s', but it %s." % (profile["Name"], problem))
     if not found:
         bundle_id = app_id.split(".", 1)[1]
         raise Failure(
             "No provisioning profile found for %s.\n"
             "Each extension needs its own. In your Apple Developer account, register the App ID %s, create a profile\n"
-            "for it of the same type and with the same certificate as the app's profile (%s), download it and\n"
-            "double-click it. For development builds a wildcard (*) profile works too." % (bundle_id, bundle_id, app_profile["Name"])
+            "for it of the same type and with the same certificate and devices as the app's profile (%s), download it\n"
+            "and double-click it. For development builds a wildcard (*) profile works too.%s"
+            % (bundle_id, bundle_id, app_profile["Name"], "".join(rejected))
         )
     _, _, path, profile = max(found, key=lambda item: item[:2])
     return path, profile
@@ -210,7 +216,7 @@ def build_content_extension(appex, app_plist, min_ios, tmp, app):
     compile_extension(os.path.join(appex, CONTENT), [os.path.join(SOURCES, CONTENT + ".m")], min_ios, args)
     plist = extension_plist(CONTENT, app_plist, min_ios)
     plist["NSExtension"]["NSExtensionAttributes"] = {
-        "UNNotificationExtensionCategory": "CTNotification",  # CleverTap push templates are sent with this category
+        "UNNotificationExtensionCategory": CONTENT_CATEGORY,
         "UNNotificationExtensionUserInteractionEnabled": True,
         "UNNotificationExtensionDefaultContentHidden": True,
         "UNNotificationExtensionInitialContentSizeRatio": 0.1,
@@ -231,10 +237,15 @@ def check_for_other_extensions(plugins, names):
         info = os.path.join(plugins, name, "Info.plist")
         if name[: -len(".appex")] in EXTENSION_POINTS or not os.path.exists(info):
             continue
-        point = read_plist(info).get("NSExtension", {}).get("NSExtensionPointIdentifier")
-        for ours in names:
-            if point == EXTENSION_POINTS[ours]:
-                raise Failure("The app already has a %s extension (%s). iOS uses only one." % (point, name))
+        extension = read_plist(info).get("NSExtension", {})
+        point = extension.get("NSExtensionPointIdentifier")
+        if SERVICE in names and point == EXTENSION_POINTS[SERVICE]:
+            raise Failure("The app already has a notification service extension (%s). iOS uses only one." % name)
+        if CONTENT in names and point == EXTENSION_POINTS[CONTENT]:
+            # Several content extensions are fine as long as each push category belongs to one of them
+            categories = extension.get("NSExtensionAttributes", {}).get("UNNotificationExtensionCategory", [])
+            if CONTENT_CATEGORY in ([categories] if isinstance(categories, str) else categories):
+                raise Failure("The app already has an extension for the push category %s (%s)." % (CONTENT_CATEGORY, name))
 
 
 def process_app(app, options, tmp):
@@ -313,15 +324,32 @@ def process_ipa(ipa, output, options, tmp):
     new_ipa = os.path.join(tmp, "new.ipa")
     run("zip", "-q", "-r", "-y", "-X", new_ipa, *sorted(os.listdir(contents)), cwd=contents)
     # Copy next to the target first, so that a failure can't leave a half-written .ipa
-    shutil.copy(new_ipa, output + ".tmp")
-    os.replace(output + ".tmp", output)
+    with tempfile.TemporaryDirectory(prefix=".clevertap-push-", dir=os.path.dirname(output)) as staging:
+        staged = os.path.join(staging, "new.ipa")
+        shutil.copy(new_ipa, staged)
+        os.replace(staged, output)
+
+
+def process_app_folder(app, options, tmp):
+    """Works on a copy next to the app, so that a failure leaves the original as it was."""
+    with tempfile.TemporaryDirectory(prefix=".clevertap-push-", dir=os.path.dirname(app)) as staging:
+        staged = os.path.join(staging, os.path.basename(app))
+        shutil.copytree(app, staged, symlinks=True)
+        process_app(staged, options, tmp)
+        original = os.path.join(staging, "original")
+        os.rename(app, original)
+        try:
+            os.rename(staged, app)
+        except OSError:
+            os.rename(original, app)
+            raise
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="Adds CleverTap's iOS push extensions (images, GIFs, video, push templates) to a packaged Unreal game."
     )
-    parser.add_argument("package", help="the packaged .ipa, or an .app folder (changed in place)")
+    parser.add_argument("package", help="the packaged .ipa, or an .app folder (replaced when everything has succeeded)")
     parser.add_argument("--output", help="write the new .ipa here instead of replacing the original")
     parser.add_argument("--no-rich-push", action="store_true", help="don't add the extension for images, GIFs and video")
     parser.add_argument("--no-templates", action="store_true", help="don't add the extension for push templates (carousels and so on)")
@@ -345,7 +373,7 @@ def main():
 
     with tempfile.TemporaryDirectory(prefix="clevertap-push-") as tmp:
         if is_app:
-            process_app(package, options, tmp)
+            process_app_folder(package, options, tmp)
         else:
             process_ipa(package, os.path.abspath(options.output or package), options, tmp)
     print("Done")

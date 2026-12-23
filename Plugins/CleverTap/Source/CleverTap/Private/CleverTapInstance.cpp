@@ -1,6 +1,7 @@
 // Copyright CleverTap All Rights Reserved.
 #include "CleverTapInstance.h"
 
+#include "Async/Async.h"
 #include "CleverTapInboxParser.h"
 #include "CleverTapLog.h"
 #include "CleverTapUtilities.h"
@@ -274,11 +275,47 @@ UCleverTapTemplateContext* UCleverTapInstance::GetActiveTemplateContext(const FS
 	return ActiveTemplateContexts.FindRef(TemplateName);
 }
 
+void UCleverTapInstance::EnableCustomTemplateEvents()
+{
+	if (!IsInGameThread())
+	{
+		AsyncTask(ENamedThreads::GameThread, [WeakThis = TWeakObjectPtr<UCleverTapInstance>(this)]() {
+			if (UCleverTapInstance* Self = WeakThis.Get())
+			{
+				Self->EnableCustomTemplateEvents();
+			}
+		});
+		return;
+	}
+
+	bCustomTemplateEventsEnabled = true;
+	const TArray<TPair<FString, ECleverTapCustomTemplateEvent>> Pending = MoveTemp(PendingCustomTemplateEvents);
+	PendingCustomTemplateEvents.Reset();
+	for (const TPair<FString, ECleverTapCustomTemplateEvent>& Event : Pending)
+	{
+		BroadcastCustomTemplateEvent(Event.Key, Event.Value);
+	}
+}
+
 void UCleverTapInstance::BroadcastCustomTemplateEvent(const FString& TemplateName, ECleverTapCustomTemplateEvent Event)
 {
 	check(IsInGameThread());
+	if (!bCustomTemplateEventsEnabled)
+	{
+		// At startup the native SDK can present a template before the game has bound its delegates
+		PendingCustomTemplateEvents.Emplace(TemplateName, Event);
+		return;
+	}
+
 	UCleverTapTemplateContext* Context = ActiveTemplateContexts.FindRef(TemplateName);
-	if (Event != ECleverTapCustomTemplateEvent::TemplateClose || Context == nullptr)
+	if (Event == ECleverTapCustomTemplateEvent::TemplateClose)
+	{
+		if (Context == nullptr)
+		{
+			return; // the game dismissed the template while this event was on its way
+		}
+	}
+	else
 	{
 		// A new presentation always gets a new context; the SDK shows one in-app at a time, so an old context with
 		// the same name is no longer valid.

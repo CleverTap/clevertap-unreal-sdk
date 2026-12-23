@@ -79,7 +79,8 @@ bool FURLFilterList::IsFilteredURL(const FString& URL) const
 	const FStringView RemainingPath{ URLView };
 	UE_LOG(LogCleverTap, Log,
 		TEXT("IsFilteredURL() - Matching URL parts {scheme: \"%s\", hostname: \"%s\", prefix: \"%s\"}"),
-		*FString{ Scheme }, *FString{ HostName }, *CleverTapSDK::LogValue(FString{ RemainingPath }));
+		*CleverTapSDK::LogValue(FString{ Scheme }), *CleverTapSDK::LogValue(FString{ HostName }),
+		*CleverTapSDK::LogValue(FString{ RemainingPath }));
 
 	for (const FRequiredParts& Req : Requirements)
 	{

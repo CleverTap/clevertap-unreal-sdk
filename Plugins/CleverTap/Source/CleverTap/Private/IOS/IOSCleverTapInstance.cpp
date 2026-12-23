@@ -1323,6 +1323,7 @@ void UIOSCleverTapInstance::DiscardInAppNotifications()
 void UIOSCleverTapInstance::ResumeInAppNotifications()
 {
 	check(NativeInstance != nil);
+	EnableCustomTemplateEvents();
 	[NativeInstance resumeInAppNotifications];
 }
 
@@ -2077,12 +2078,13 @@ FCleverTapProperties UIOSCleverTapInstance::CustomTemplateGetDictionary(
 TOptional<FString> UIOSCleverTapInstance::CustomTemplateGetFile(const FString& TemplateName, const FString& ArgName)
 {
 	CTTemplateContext* Context = ActiveTemplateContext(NativeInstance, TemplateName);
-	NSString* Path = Context ? [Context fileNamed:ArgName.GetNSString()] : nil;
-	if (Path == nil)
+	// The SDK returns the argument whatever its type is
+	id Path = Context ? [Context fileNamed:ArgName.GetNSString()] : nil;
+	if (![Path isKindOfClass:[NSString class]])
 	{
 		return {};
 	}
-	return FString(Path);
+	return FString((NSString*)Path);
 }
 
 FString UIOSCleverTapInstance::CustomTemplateDescribe(const FString& TemplateName)
