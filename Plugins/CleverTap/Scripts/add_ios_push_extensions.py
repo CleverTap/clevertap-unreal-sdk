@@ -12,6 +12,7 @@ The bundle ID, versions, signing identity and CleverTap account all come from th
 """
 
 import argparse
+import contextlib
 import ctypes
 import datetime
 import hashlib
@@ -42,6 +43,19 @@ PROFILE_DIRS = [
 
 class Failure(Exception):
     pass
+
+
+@contextlib.contextmanager
+def temporary_folder(prefix, parent=None):
+    """A folder that is deleted afterwards. If that fails it is only a warning, so it can't turn a finished package into an error."""
+    folder = tempfile.TemporaryDirectory(prefix=prefix, dir=parent)
+    try:
+        yield folder.name
+    finally:
+        try:
+            folder.cleanup()
+        except OSError as error:
+            print("Warning: can't delete the temporary folder %s (%s). You can delete it yourself." % (folder.name, error), file=sys.stderr)
 
 
 def run(*cmd, **kwargs):
@@ -332,7 +346,7 @@ def process_ipa(ipa, output, options, tmp):
     new_ipa = os.path.join(tmp, "new.ipa")
     run("zip", "-q", "-r", "-y", "-X", new_ipa, *sorted(os.listdir(contents)), cwd=contents)
     # Copy next to the target first, so that a failure can't leave a half-written .ipa
-    with tempfile.TemporaryDirectory(prefix=".clevertap-push-", dir=os.path.dirname(output)) as staging:
+    with temporary_folder(".clevertap-push-", os.path.dirname(output)) as staging:
         staged = os.path.join(staging, "new.ipa")
         shutil.copy(new_ipa, staged)
         os.replace(staged, output)
@@ -348,7 +362,7 @@ def swap(path1, path2):
 
 def process_app_folder(app, options, tmp):
     """Works on a copy next to the app, so that a failure leaves the original as it was."""
-    with tempfile.TemporaryDirectory(prefix=".clevertap-push-", dir=os.path.dirname(app)) as staging:
+    with temporary_folder(".clevertap-push-", os.path.dirname(app)) as staging:
         staged = os.path.join(staging, os.path.basename(app))
         shutil.copytree(app, staged, symlinks=True)
         process_app(staged, options, tmp)
@@ -381,7 +395,7 @@ def main():
     if sys.platform != "darwin":
         parser.error("this needs a Mac with Xcode")
 
-    with tempfile.TemporaryDirectory(prefix="clevertap-push-") as tmp:
+    with temporary_folder("clevertap-push-") as tmp:
         if is_app:
             process_app_folder(package, options, tmp)
         else:
