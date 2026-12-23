@@ -33,8 +33,7 @@ zip -r "$OUTPUT_ZIP" CleverTap \
     --exclude "CleverTap/*.dylib" \
     --exclude "*/.dSYM/*" \
     --exclude "*/.DS_Store" \
-    --exclude "*/__pycache__/*" \
-    --exclude "*/CTNotificationService/include/*"
+    --exclude "*/__pycache__/*"
 
 SIZE=$(du -sh "$OUTPUT_ZIP" | cut -f1)
 echo ""

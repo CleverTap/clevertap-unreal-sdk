@@ -44,7 +44,7 @@ public class CleverTap : ModuleRules
 			PrivateDependencyModuleNames.Add("Settings");
 		}
 		
-		// Plugin version as major * 10000 + minor * 100 + patch (1.4.0 -> 10400), read from CleverTap.uplugin so the
+		// Plugin version as major * 10000 + minor * 100 + patch (1.5.0 -> 10500), read from CleverTap.uplugin so the
 		// version lives in one place. The platform code registers it with the native SDK via setCustomSdkVersion.
 		PrivateDefinitions.Add("CLEVERTAP_UNREAL_SDK_VERSION=" + ReadPluginVersionCode());
 

@@ -1,7 +1,7 @@
 # Changelog
 ==========
 
-## [Unreleased]
+## [1.5.0] - 2026-12-23
 
 ### Updated
 - Android CleverTap SDK upgraded from **8.5.0** to **9.0.1** ([changelog](https://github.com/CleverTap/clevertap-android-sdk/blob/master/docs/CTCORECHANGELOG.md)).
@@ -21,7 +21,7 @@
 - **Rich push and push templates on iOS**, without engine changes: run `Plugins/CleverTap/Scripts/add_ios_push_extensions.py` on the packaged `.ipa`. It builds and signs a Notification Service Extension (images, GIFs, video; `CTNotificationService` 1.0.0) and a Notification Content Extension (carousels and other CleverTap templates; `CTNotificationContent` 2.0.1), and can record push impressions (`--record-impressions`). This replaces the `UE4.27_ExtensionSupport.patch` instructions in the README.
 - iOS: fixed the broken `include/` header links of the bundled `CTNotificationService` extension sources, so the headers are now included in the plugin package.
 - Android: the plugin now adds `com.google.android.material:material:1.12.0` to the Gradle build, which the native App Inbox screen needs (it was only added when using a local SDK `.aar`).
-- The plugin now registers itself with the native SDKs as `Unreal` with its version (`setLibrary` + `setCustomSdkVersion`, e.g. `"Unreal":10400` for 1.4.0), so CleverTap can see which Unreal plugin version sends each request. Nothing to call; the version comes from `CleverTap.uplugin`.
+- The plugin now registers itself with the native SDKs as `Unreal` with its version (`setLibrary` + `setCustomSdkVersion`, e.g. `"Unreal":10500` for 1.5.0), so CleverTap can see which Unreal plugin version sends each request. Nothing to call; the version comes from `CleverTap.uplugin`.
 
 ### Fixed
 - iOS, `bIOSPresentPushNotificationsInForeground=True`: a push that arrived while the game was open was shown as a banner but also handled as tapped at once (its deep link opened and a Notification Clicked event was recorded), and again when the player tapped the banner. It is now handled only when tapped. The banner now also plays the push's sound and sets the badge, like a background push.
